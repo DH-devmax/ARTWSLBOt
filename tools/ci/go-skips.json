@@ -3433,6 +3433,14 @@
       "test": "TestPostgresMobileRequestCountsPersistAndFence"
     },
     {
+      "fingerprint": "db3997539d375e0ed381a3dcb4076fabf15cdd9314895bb3b3e933c8eaf101e6",
+      "package": "wangshangliao/internal/gateway",
+      "performance": false,
+      "profile": "unit",
+      "reason": "PostgreSQL is disabled in unit; this case runs in the sequential wsl_test database profile.",
+      "test": "TestPostgresFirstIMCallbackClaim"
+    },
+    {
       "fingerprint": "378a6fd6a458dd3f1f65ae63c0a559a6b7bb81e29f3ab138d60e9c4a45a5bed3",
       "package": "wangshangliao/internal/gateway",
       "performance": false,
@@ -5593,7 +5601,7 @@
       "test": "TestGroupBindingPostgresReproveActiveLegacyBinding/wsl"
     },
     {
-      "fingerprint": "f2587c5e4d2923656ef6f11ca21483027803892dd892c807ec0b47cf57016963",
+      "fingerprint": "dce8f4cd21445f1dab15dc7d442f078307f70b14d5f0c278d8fd871656a333f0",
       "package": "wangshangliao/internal/httpapi",
       "performance": false,
       "profile": "unit",
@@ -5601,7 +5609,7 @@
       "test": "TestGroupBindingPostgresTransferHidesReceivedHistory/lajiaoliao"
     },
     {
-      "fingerprint": "f2587c5e4d2923656ef6f11ca21483027803892dd892c807ec0b47cf57016963",
+      "fingerprint": "dce8f4cd21445f1dab15dc7d442f078307f70b14d5f0c278d8fd871656a333f0",
       "package": "wangshangliao/internal/httpapi",
       "performance": false,
       "profile": "unit",
@@ -6889,7 +6897,15 @@
       "test": "TestPostgresControlledTestBinding/wsl"
     },
     {
-      "fingerprint": "5d251f19568930fffa4dd5bc1197254e66e52156c4265668926e9c367566638d",
+      "fingerprint": "87b7d87601b5836b9eba4124790e333708d3594729b2508abef89c757c1f81b3",
+      "package": "wangshangliao/internal/httpapi",
+      "performance": false,
+      "profile": "unit",
+      "reason": "PostgreSQL is disabled in unit; this case runs in the sequential wsl_test database profile.",
+      "test": "TestPostgresDesktopImportBaseline"
+    },
+    {
+      "fingerprint": "fd90cfabe37470bf3022d9781c989a4c0bbaba853c6dd06a9aba0836e1a20aff",
       "package": "wangshangliao/internal/httpapi",
       "performance": false,
       "profile": "unit",
@@ -7145,7 +7161,7 @@
       "test": "TestPostgresNativeMembersAccessAndDeliveryRevocation"
     },
     {
-      "fingerprint": "216ddcbb7e390473fc386080590b39715d3e3a53c7b2fd61fbccf96d98b3f971",
+      "fingerprint": "da4a5e93b6127a049fad5ee5dd23caea3cd44d318583534795d0b2f4a7354611",
       "package": "wangshangliao/internal/httpapi",
       "performance": false,
       "profile": "unit",
@@ -7441,7 +7457,7 @@
       "test": "TestPostgresRecallReadScopesAndRetainsOriginal"
     },
     {
-      "fingerprint": "6731fafd700f4fd52e31202fa82c841ec39b443ae2e0dbb77f0f33268d424c67",
+      "fingerprint": "0921caab7a658c6d936ea2442fb51e9600aa92caa197e1af504d63e8040fa508",
       "package": "wangshangliao/internal/httpapi",
       "performance": false,
       "profile": "unit",
