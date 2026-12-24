@@ -5,16 +5,14 @@ import (
 	"testing"
 )
 
-func syntheticRenewalProfile() desktopRenewalClient {
-	return desktopRenewalClient{Kind: "CLIENT_KIND_DESKTOP_MAC_ARM64", Version: DesktopProtocolVersion,
-		V1: "synthetic-one", V2: "synthetic-two"}
-}
+func syntheticRenewalProfile() desktopRenewalClient { return reviewedDesktopClient() }
 
 func TestDesktopRenewalRequiresCurrentProfile(t *testing.T) {
-	d := Deployment{ProtocolVersion: DesktopProtocolVersion, DesktopPlatform: "macos",
+	d := Deployment{ProtocolVersion: DesktopProtocolVersion, DesktopPlatform: "windows",
 		DeviceID: "synthetic-existing-device",
 		Headers:  map[string]string{"client": "untrusted", "x-client": "11", "x-version": "fake"}}
 	c := &Client{config: d}
+	c.renewal = desktopRenewalClient{}
 	if _, err := c.desktopRenewalParams(); err == nil {
 		t.Fatal("missing profile was inferred from the deployment")
 	}
@@ -38,21 +36,27 @@ func TestDesktopRenewalRequiresCurrentProfile(t *testing.T) {
 	}
 	if json.Unmarshal(raw, &body) != nil || body.Device != d.DeviceID ||
 		body.Client != syntheticRenewalProfile() ||
-		len(first) != 2 || first["uid"] != nil || first["loginToken"] != nil {
+		len(first) != 4 || first["uid"] != uint64(0) || first["loginToken"] != "" {
 		t.Fatal("renewal did not serialize the verified complete artifact tuple")
 	}
-	first["client"] = desktopRenewalClient{Kind: "CLIENT_KIND_DESKTOP_WIN"}
+	first["client"] = desktopRenewalClient{Kind: "CLIENT_KIND_DESKTOP_MAC_ARM64"}
 	next, err := c.desktopRenewalParams()
-	if err != nil || next["client"].(desktopRenewalClient).Kind != "CLIENT_KIND_DESKTOP_MAC_ARM64" {
+	if err != nil || next["client"].(desktopRenewalClient) != syntheticRenewalProfile() {
 		t.Fatal("one request mutated the pinned profile for another request")
 	}
-	for _, platform := range []string{"", "windows", "android", "MACOS", "unknown"} {
+	for _, platform := range []string{"android", "macos", "MACOS", "unknown"} {
 		c.config.DesktopPlatform = platform
 		if _, err := c.desktopRenewalParams(); err == nil {
-			t.Fatal("unverified platform acquired the ARM64 artifact identity", platform)
+			t.Fatal("unverified platform acquired the desktop profile", platform)
 		}
 	}
-	c.config.DesktopPlatform = "macos"
+	for _, platform := range []string{"", "windows"} {
+		c.config.DesktopPlatform = platform
+		if _, err := c.desktopRenewalParams(); err != nil {
+			t.Fatal("verified Windows profile rejected", platform, err)
+		}
+	}
+	c.config.DesktopPlatform = "windows"
 	for _, version := range []string{"", "2.8.3", "2.8.4", MobileProtocolVersion, "unknown"} {
 		c.config.ProtocolVersion = version
 		if _, err := c.desktopRenewalParams(); err == nil {

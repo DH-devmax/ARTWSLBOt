@@ -117,7 +117,7 @@ func TestRenewIMSyntheticProfileWithoutRetry(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			d := syntheticDeployment()
-			d.DesktopPlatform = "macos"
+			d.DesktopPlatform = "windows"
 			saved := callbackSession(t, d)
 			before := saved
 			before.MAC = append([]byte(nil), saved.MAC...)
@@ -135,7 +135,7 @@ func TestRenewIMSyntheticProfileWithoutRetry(t *testing.T) {
 				if r.Method != http.MethodPost || r.URL.String() != d.Origin+"/v1/user/get-nim-token" ||
 					r.Header.Get("x-jwt") != saved.JWT || r.Header.Get("x-id") != "123" ||
 					r.Header.Get("x-token") != "123" || r.Header.Get("x-device") != "1" ||
-					r.Header.Get("x-client") != "10" || r.Header.Get("x-version") != "1.1770619133615.0" ||
+					r.Header.Get("x-client") != "12" || r.Header.Get("x-version") != "1.1770619133615.0" ||
 					r.Header.Get("x-context") != "" {
 					t.Error("renewal changed its saved authentication or native wire contract")
 				}
@@ -153,10 +153,11 @@ func TestRenewIMSyntheticProfileWithoutRetry(t *testing.T) {
 				clear(plain)
 				var identity desktopRenewalClient
 				identityErr := json.Unmarshal(params["client"], &identity)
-				if decodeErr != nil || len(params) != 2 || string(params["nimDeviceId"]) != `"synthetic-device"` ||
+				if decodeErr != nil || len(params) != 4 || string(params["nimDeviceId"]) != `"synthetic-device"` ||
 					identityErr != nil || identity != syntheticRenewalProfile() ||
-					fields[4] != saved.UID || params["uid"] != nil || params["loginToken"] != nil {
-					t.Error("final encrypted body lost the reviewed profile or acquired a login branch")
+					fields[4] != saved.UID || string(params["uid"]) != "123" ||
+					string(params["loginToken"]) != `"synthetic-saved-jwt"` {
+					t.Error("final encrypted body lost the reviewed profile or login binding")
 				}
 				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header),
 					Body: io.NopCloser(bytes.NewBufferString(test.response))}, nil
@@ -201,10 +202,8 @@ func TestRenewIMRejectsUnverifiedProfilesBeforeSubmission(t *testing.T) {
 		mode                 int
 	}{
 		{"macos", "macos", "native_client_profile_unavailable", 2},
-		{"windows", "windows", "native_client_profile_unavailable", 2},
-		{"implicit-windows", "", "native_client_profile_unavailable", 2},
-		{"static", "macos", "native_nim_token_invalid", 0},
-		{"dynamic", "macos", "native_nim_token_invalid", 1},
+		{"static", "windows", "native_nim_token_invalid", 0},
+		{"dynamic", "windows", "native_nim_token_invalid", 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			d := syntheticDeployment()
@@ -244,7 +243,7 @@ func TestRenewIMRejectsUnverifiedProfilesBeforeSubmission(t *testing.T) {
 
 func TestRenewIMCancellationBeforeSubmission(t *testing.T) {
 	d := syntheticDeployment()
-	d.DesktopPlatform = "macos"
+	d.DesktopPlatform = "windows"
 	saved := callbackSession(t, d)
 	c, err := Resume(d, saved, nil)
 	if err != nil {

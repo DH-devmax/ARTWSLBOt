@@ -47,7 +47,7 @@ func desktopClient(platform string) string {
 	if platform == "macos" {
 		return "10"
 	}
-	return "11"
+	return "12"
 }
 
 func (c *Client) wireVersion() uint64 {

@@ -48,7 +48,7 @@ func decodeProto(t *testing.T, b []byte) (map[int]uint64, map[int][]byte) {
 
 func desktopRequest(t *testing.T, r *http.Request, key []byte) (map[int]uint64, []byte, map[string]json.RawMessage) {
 	t.Helper()
-	return desktopRequestForClient(t, r, key, "11")
+	return desktopRequestForClient(t, r, key, "12")
 }
 
 func desktopRequestForClient(t *testing.T, r *http.Request, key []byte, client string) (map[int]uint64, []byte, map[string]json.RawMessage) {
@@ -76,8 +76,10 @@ func desktopRequestForClient(t *testing.T, r *http.Request, key []byte, client s
 		t.Error("invalid parameters")
 	}
 	if r.URL.Path == "/v1/user/login" {
-		if string(params["version"]) != `"2.8.5"` || params["client"] != nil {
-			t.Error("desktop login version missing or unexpected client identity")
+		var identity desktopRenewalClient
+		if string(params["version"]) != `"2.8.5"` || json.Unmarshal(params["client"], &identity) != nil ||
+			identity != reviewedDesktopClient() {
+			t.Error("desktop login version or client identity mismatch")
 		}
 	} else if params["version"] != nil {
 		t.Error("login version sent outside login")
@@ -108,7 +110,7 @@ func TestSignedDesktopLogin(t *testing.T) {
 				var data any
 				switch r.URL.Path {
 				case "/v1/user/login":
-					if len(params) != 5 || string(params["account"]) != `"synthetic"` ||
+					if len(params) != 6 || string(params["account"]) != `"synthetic"` ||
 						string(params["passwd"]) != `"not-real"` ||
 						string(params["validateStr"]) != `"synthetic-human"` ||
 						string(params["type"]) != `"LOGIN_TYPE_ACCOUNT_PWD"` {
@@ -205,7 +207,7 @@ func TestDesktopLoginVersionIsRouteBound(t *testing.T) {
 	for _, method := range []string{"LOGIN_TYPE_ACCOUNT_PWD", "LOGIN_TYPE_PHONE_PWD", "LOGIN_TYPE_SMS"} {
 		t.Run(method, func(t *testing.T) {
 			d := syntheticDeployment()
-			d.DesktopPlatform = "macos"
+			d.DesktopPlatform = "windows"
 			d.ServerKey = base64.StdEncoding.EncodeToString(curve25519.Basepoint)
 			value, err := NewClient(d)
 			if err != nil {
@@ -223,8 +225,8 @@ func TestDesktopLoginVersionIsRouteBound(t *testing.T) {
 			var calls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)
-				_, _, params := desktopRequestForClient(t, r, c.bodyKey, "10")
-				if r.URL.Path != "/v1/user/login" || string(params["type"]) != strconv.Quote(method) || len(params) != len(input)+1 {
+				_, _, params := desktopRequestForClient(t, r, c.bodyKey, "12")
+				if r.URL.Path != "/v1/user/login" || string(params["type"]) != strconv.Quote(method) || len(params) != len(input)+2 {
 					t.Error("unexpected login request")
 				}
 				io.WriteString(w, `{"code":1200,"msg":"客户端版本过低"}`)
