@@ -19,7 +19,7 @@ type mediaTransport func(*http.Request) (*http.Response, error)
 func (f mediaTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestReviewedMediaSource(t *testing.T) {
-	d := Deployment{Origin: "https://ifeng-api01.hfjtqy.com", ProtocolVersion: "2.8.3"}
+	d := Deployment{Origin: "https://ifeng-api01.hfjtqy.com", ProtocolVersion: DesktopProtocolVersion}
 	for _, asset := range []string{"https://127.0.0.1/a", "//example.com", "9/../../1", "01", "0", "9?x", "9#x", "9.png"} {
 		if _, err := mediaURL(d, asset, false); err == nil {
 			t.Fatal("arbitrary media URL or path admitted")
@@ -40,7 +40,7 @@ func TestMediaDownloadLimitsAndNoCredentials(t *testing.T) {
 	if err := png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 2, 3))); err != nil {
 		t.Fatal(err)
 	}
-	d := Deployment{Origin: "https://ifeng-api01.hfjtqy.com", ProtocolVersion: "2.8.3"}
+	d := Deployment{Origin: "https://ifeng-api01.hfjtqy.com", ProtocolVersion: DesktopProtocolVersion}
 	jar, _ := cookiejar.New(nil)
 	request, _ := http.NewRequest("GET", "https://images-03003.hfjtqy.com", nil)
 	jar.SetCookies(request.URL, []*http.Cookie{{Name: "synthetic-secret", Value: "must-not-send"}})
@@ -79,7 +79,7 @@ func TestMediaDownloadLimitsAndNoCredentials(t *testing.T) {
 }
 
 func TestVideoDownloadBoundaries(t *testing.T) {
-	d := Deployment{Origin: "https://ifeng-api01.hfjtqy.com", ProtocolVersion: "2.8.3"}
+	d := Deployment{Origin: "https://ifeng-api01.hfjtqy.com", ProtocolVersion: DesktopProtocolVersion}
 	mp4 := []byte("\x00\x00\x00\x18ftypisom\x00\x00\x00\x00isommp42")
 	body, status, encoding := mp4, 200, ""
 	count := 0

@@ -29,6 +29,8 @@ type ReceivedFrame struct {
 // IMLoginError retains only the numeric result, never the upstream body.
 type IMLoginError struct{ Code uint16 }
 
+var errIMLoginUnknown = errors.New("im_login_unknown")
+
 func (e *IMLoginError) Error() string { return "im_auth_rejected" }
 
 type IMTransport struct {
@@ -99,7 +101,7 @@ func discoverIM(ctx context.Context, client *http.Client, key, account string) (
 }
 
 func connectIM(ctx context.Context, d nativeauth.Deployment, s nativeauth.Session, appKey string) (*IMTransport, error) {
-	if d.ProtocolVersion != nativeauth.DesktopProtocolVersion || s.ProtocolVersion != nativeauth.DesktopProtocolVersion {
+	if !nativeauth.DesktopSessionCompatible(d.ProtocolVersion, s.ProtocolVersion) {
 		return nil, errors.New("receiver_configuration_invalid")
 	}
 	client := nativeauth.TransportHTTP()
@@ -128,7 +130,7 @@ func connectIM(ctx context.Context, d nativeauth.Deployment, s nativeauth.Sessio
 		if err == nil {
 			return t, nil
 		}
-		if err.Error() == "im_auth_rejected" || err.Error() == "im_kicked" {
+		if err.Error() == "im_auth_rejected" || err.Error() == "im_kicked" || errors.Is(err, errIMLoginUnknown) {
 			return nil, err
 		}
 		var limited *RateLimited
@@ -140,7 +142,7 @@ func connectIM(ctx context.Context, d nativeauth.Deployment, s nativeauth.Sessio
 }
 
 func imLoginBody(d nativeauth.Deployment, s nativeauth.Session, appKey, connection string) ([]byte, error) {
-	if d.ProtocolVersion != nativeauth.DesktopProtocolVersion || s.ProtocolVersion != nativeauth.DesktopProtocolVersion ||
+	if !nativeauth.DesktopSessionCompatible(d.ProtocolVersion, s.ProtocolVersion) ||
 		s.NIMAuthType < 0 || s.NIMAuthType > 2 {
 		return nil, errors.New("receiver_configuration_invalid")
 	}
@@ -189,11 +191,16 @@ func openIM(ctx context.Context, dialer *websocket.Dialer, endpoint string, logi
 		}
 	}()
 	reply, err := t.request(ctx, 2, 3, login)
+	// A missing or malformed reply is not a safe reason to replay a login
+	// on another endpoint. Preserve explicit rejections and kicks separately.
+	if err != nil && err.Error() != "im_kicked" {
+		err = errIMLoginUnknown
+	}
 	if err == nil && reply.Code != 200 {
 		err = &IMLoginError{Code: reply.Code}
 	}
-	if err == nil {
-		err = nativewire.ValidateIMLogin(reply.Body)
+	if err == nil && nativewire.ValidateIMLogin(reply.Body) != nil {
+		err = errIMLoginUnknown
 	}
 	if err != nil {
 		t.close(err)

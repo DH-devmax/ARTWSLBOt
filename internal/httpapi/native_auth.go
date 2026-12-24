@@ -20,14 +20,15 @@ func nativeFailure(err error) error {
 	var native *nativeauth.Error
 	if errors.As(err, &native) {
 		switch native.Code {
-		case "native_crypto_unavailable":
+		case "native_crypto_unavailable", "native_deployment_unreadable":
 			return fail(503, native.Code)
 		case "native_auth_not_found":
 			return fail(404, native.Code)
 		case "native_auth_expired":
 			return fail(410, native.Code)
 		case "native_auth_state_conflict", "native_auth_busy", "native_auth_account_busy", "native_auth_review_required",
-			"native_signup_review_required", "native_signup_already_registered":
+			"native_signup_review_required", "native_signup_already_registered",
+			"native_deployment_missing", "native_desktop_configuration_required", "native_client_profile_unavailable":
 			return fail(409, native.Code)
 		case "native_auth_cooldown", "native_auth_rate_limited", "native_auth_limit":
 			return fail(429, native.Code)
@@ -84,33 +85,36 @@ func (s *Server) loadNativeDeployment(ctx context.Context) (nativeauth.Deploymen
 
 func (s *Server) nativeDeployment(w http.ResponseWriter, r *http.Request, p Principal) error {
 	d, version, err := s.loadNativeDeployment(r.Context())
+	status := map[string]any{
+		"configured": err == nil, "version": version, "crypto_ready": nativewire.Available(),
+		"login_adapter": "desktop", "login_version": nativeauth.DesktopLoginVersion,
+		"supported_protocol": nativeauth.DesktopProtocolVersion, "import_protocol": nativeauth.DesktopImportVersion,
+	}
 	if err != nil {
 		var api *apiError
-		if errors.As(err, &api) && api.code == "native_deployment_missing" {
-			send(w, 200, map[string]any{"configured": false, "version": 0, "crypto_ready": nativewire.Available(),
-				"login_adapter": "desktop", "supported_protocol": nativeauth.DesktopProtocolVersion})
-			return nil
+		if !errors.As(err, &api) || (api.code != "native_deployment_missing" && api.code != "native_desktop_configuration_required") {
+			return err
 		}
-		if errors.As(err, &api) && api.code == "native_desktop_configuration_required" {
-			send(w, 200, map[string]any{"configured": false, "version": version, "crypto_ready": nativewire.Available(),
-				"login_adapter": "desktop", "supported_protocol": nativeauth.DesktopProtocolVersion,
-				"migration_required": true})
-			return nil
+		if api.code == "native_desktop_configuration_required" {
+			status["migration_required"] = true
 		}
-		return err
+	} else {
+		status["origin"], status["protocol_version"] = d.Origin, d.ProtocolVersion
+		status["auth_diagnostic_version"] = nativeauth.AuthDiagnosticVersion
+		status["device"] = nativeauth.DescribeDevice(d)
+		if d.DesktopPlatform == "macos" {
+			status["renewal_available"] = nativeauth.DesktopRenewalAvailable()
+		}
 	}
-	send(w, 200, map[string]any{"configured": true, "version": version, "origin": d.Origin,
-		"protocol_version": d.ProtocolVersion, "crypto_ready": nativewire.Available(),
-		"auth_diagnostic_version": nativeauth.AuthDiagnosticVersion,
-		"login_adapter":           "desktop", "supported_protocol": nativeauth.DesktopProtocolVersion,
-		"device": nativeauth.DescribeDevice(d)})
+	send(w, 200, status)
 	return nil
 }
 
 func (s *Server) saveNativeDeployment(w http.ResponseWriter, r *http.Request, p Principal) error {
 	var in struct {
-		Version       int64  `json:"version"`
-		Configuration string `json:"configuration"`
+		Version             int64  `json:"version"`
+		Configuration       string `json:"configuration"`
+		PreserveIfUnchanged bool   `json:"preserve_if_unchanged"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		return err
@@ -127,10 +131,6 @@ func (s *Server) saveNativeDeployment(w http.ResponseWriter, r *http.Request, p 
 		return err
 	}
 	defer clear(canonical)
-	sealed, err := s.Vault.Seal("native-deployment:v1", canonical)
-	if err != nil {
-		return err
-	}
 	tx, err := s.DB.Platform.Begin(r.Context())
 	if err != nil {
 		return err
@@ -140,12 +140,42 @@ func (s *Server) saveNativeDeployment(w http.ResponseWriter, r *http.Request, p 
 		return err
 	}
 	var version int64
-	err = tx.QueryRow(r.Context(), `SELECT version FROM native_deployment WHERE singleton FOR UPDATE`).Scan(&version)
+	var previous []byte
+	err = tx.QueryRow(r.Context(), `SELECT version,sealed FROM native_deployment WHERE singleton FOR UPDATE`).Scan(&version, &previous)
 	if err != nil && err != pgx.ErrNoRows {
 		return err
 	}
 	if version != in.Version || in.Version < 0 {
 		return fail(409, "version_conflict")
+	}
+	// Compare normalized profiles under the same revision lock as the write.
+	var unchanged bool
+	if version > 0 {
+		plain, openErr := s.Vault.Open("native-deployment:v1", previous)
+		if openErr != nil {
+			return fail(503, "native_deployment_unreadable")
+		}
+		unchanged, err = nativeauth.CheckStoredDesktopImport(plain, d, in.PreserveIfUnchanged)
+		clear(plain)
+		if err != nil && err.Error() == "native_deployment_invalid" {
+			return fail(503, "native_deployment_invalid")
+		}
+	} else {
+		unchanged, err = nativeauth.CheckDesktopImport(nil, d, in.PreserveIfUnchanged)
+	}
+	if err != nil {
+		return nativeFailure(err)
+	}
+	if unchanged {
+		if err = tx.Commit(r.Context()); err != nil {
+			return err
+		}
+		send(w, 200, map[string]any{"version": version, "configured": true, "unchanged": true})
+		return nil
+	}
+	sealed, err := s.Vault.Seal("native-deployment:v1", canonical)
+	if err != nil {
+		return err
 	}
 	if err = tx.QueryRow(r.Context(), `INSERT INTO native_deployment(singleton,sealed) VALUES(true,$1)
         ON CONFLICT(singleton) DO UPDATE SET sealed=excluded.sealed,version=native_deployment.version+1,updated_at=now()
@@ -211,6 +241,12 @@ func (s *Server) startNativeAuth(w http.ResponseWriter, r *http.Request, p Princ
 	cookie, _ := r.Cookie("wsl_session")
 	sessionHash := security.Digest(cookie.Value)
 	view, err := s.Native.Start(p.ID, account, d, func(ctx context.Context, session nativeauth.Session, nickname string) error {
+		// Never infer an unused ticket from the account's last authentication date.
+		var firstIM int64
+		if session.NIMAuthType == 2 && session.ProtocolVersion == nativeauth.DesktopProtocolVersion &&
+			session.DesktopPlatform == "macos" && d.DesktopPlatform == "macos" {
+			firstIM = time.Now().UnixMilli()
+		}
 		// Recheck the site session, account and deployment at the only credential commit boundary.
 		tx, err := s.DB.Platform.Begin(ctx)
 		if err != nil {
@@ -227,7 +263,8 @@ func (s *Server) startNativeAuth(w http.ResponseWriter, r *http.Request, p Princ
             FOR SHARE OF u,se`, p.ID, sessionHash).Scan(&actor); err != nil {
 			return &nativeauth.Error{Code: "native_site_session_expired"}
 		}
-		if session.UID == 0 || session.UID >= 1<<31 || session.JWT == "" || session.NIMID == "" || session.NIMToken == "" {
+		if !nativeauth.DesktopSessionCompatible(d.ProtocolVersion, session.ProtocolVersion) ||
+			session.UID == 0 || session.UID >= 1<<31 || session.JWT == "" || session.NIMID == "" || session.NIMToken == "" {
 			return &nativeauth.Error{Code: "native_login_identity"}
 		}
 		var registered string
@@ -242,7 +279,8 @@ func (s *Server) startNativeAuth(w http.ResponseWriter, r *http.Request, p Princ
 		payload, err := json.Marshal(struct {
 			DeploymentVersion int64              `json:"deployment_version"`
 			Session           nativeauth.Session `json:"session"`
-		}{deploymentVersion, session})
+			FirstIMAt         int64              `json:"first_im_at,omitempty"`
+		}{deploymentVersion, session, firstIM})
 		if err != nil {
 			return err
 		}

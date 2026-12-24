@@ -20,7 +20,7 @@ import (
 // The production desktop 2.8.3 signed bootstrap binds these business origins
 // and this download line. A caller cannot supply a host, URL or path.
 func mediaURL(d Deployment, asset string, avatar bool) (string, error) {
-	if d.ProtocolVersion != "2.8.3" ||
+	if !supportedProtocol(d.ProtocolVersion) ||
 		(d.Origin != "https://ifeng-api01.hfjtqy.com" && d.Origin != "https://ifeng-api02.hfjtqy.com") {
 		return "", rejection("native_media_origin_unreviewed")
 	}

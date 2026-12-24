@@ -66,6 +66,7 @@ func WithRequestObserver(ctx context.Context, observe func()) context.Context {
 type Client struct {
 	mu             sync.Mutex
 	config         Deployment
+	renewal        desktopRenewalClient
 	http           *http.Client
 	fields         []uint64
 	public         []byte
@@ -119,6 +120,9 @@ func NewClient(d Deployment) (AuthClient, error) {
 
 // NewMobileClient creates an independent business-auth companion, never an IM client.
 func NewMobileClient(d Deployment) (AuthClient, error) {
+	if !MobileProfileAvailable {
+		return nil, rejection("native_mobile_profile_unavailable")
+	}
 	return newClient(d, true)
 }
 
@@ -152,6 +156,8 @@ func newClient(d Deployment, mobile bool) (AuthClient, error) {
 	c.fields[1], c.fields[2] = 1, 1
 	if mobile {
 		c.fields[1] = 3
+	} else {
+		c.renewal = reviewedRenewal()
 	}
 	return c, nil
 }
@@ -184,6 +190,9 @@ func (c *Client) SecurityRequired() bool {
 func (c *Client) Request(ctx context.Context, route string, params map[string]any) (map[string]json.RawMessage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if route == "/v1/user/get-nim-token" || route == "/v1/user/login" && !c.mobile {
+		return nil, rejection("native_unsupported_route")
+	}
 	return c.request(ctx, route, params, nil)
 }
 
@@ -509,6 +518,36 @@ func (c *Client) request(ctx context.Context, route string, params map[string]an
 	return data, nil
 }
 
+// Only the login envelope carries this version. In particular, neither
+// callers nor the release feed can supply a client identity or attestation.
+func desktopLoginParams(in map[string]any) (map[string]any, error) {
+	for _, name := range []string{"version", "appVersion", "appHash", "client"} {
+		if _, exists := in[name]; exists {
+			return nil, rejection("native_desktop_required")
+		}
+	}
+	required := []string{"type", "validateStr", "account", "passwd"}
+	switch in["type"] {
+	case "LOGIN_TYPE_ACCOUNT_PWD", "LOGIN_TYPE_PHONE_PWD":
+	case "LOGIN_TYPE_SMS":
+		required = []string{"type", "validateStr", "phone", "key", "verificationCode"}
+	default:
+		return nil, rejection("native_invalid_input")
+	}
+	if len(in) != len(required) {
+		return nil, rejection("native_invalid_input")
+	}
+	out := make(map[string]any, len(required)+1)
+	for _, field := range required {
+		if in[field] == nil {
+			return nil, rejection("native_invalid_input")
+		}
+		out[field] = in[field]
+	}
+	out["version"] = DesktopLoginVersion
+	return out, nil
+}
+
 func (c *Client) Login(ctx context.Context, params map[string]any) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -519,22 +558,24 @@ func (c *Client) Login(ctx context.Context, params map[string]any) error {
 		return rejection("native_auth_state_conflict")
 	}
 	kind := uint64(1)
+	var err error
 	if c.mobile {
-		var err error
 		params, err = mobileLoginParams(params)
-		if err != nil {
-			return err
-		}
 		kind = 3
+	} else {
+		params, err = desktopLoginParams(params)
+	}
+	// Only an in-progress verification may survive a malformed desktop login.
+	// A resumed identity must be invalidated even when no request is sent.
+	if err != nil && (c.mobile || (c.safe && c.identity != nil)) {
+		return err
 	}
 	clear(c.mac)
 	clearOnboardingOutboundData(c.identity)
 	c.jwt, c.mac, c.safe, c.identity = "", nil, false, nil
 	c.fields[3], c.fields[4] = 0, 0
-	for _, name := range []string{"version", "appVersion", "appHash"} {
-		if _, exists := params[name]; exists && !c.mobile {
-			return rejection("native_desktop_required")
-		}
+	if err != nil {
+		return err
 	}
 	now := uint64(time.Now().UnixNano())
 	sealed, err := c.exchangeContext(kind, now)
@@ -748,7 +789,7 @@ func (c *Client) Finish(ctx context.Context) (Session, string, error) {
 		nickname = string(runes[:128])
 	}
 	session = Session{Origin: c.config.Origin, UID: c.fields[3], Kind: c.fields[4], Device: c.fields[0],
-		JWT: c.jwt, MAC: append([]byte(nil), c.mac...), ProtocolVersion: c.config.ProtocolVersion,
+		JWT: c.jwt, MAC: append([]byte(nil), c.mac...), ProtocolVersion: DesktopProtocolVersion,
 		DesktopPlatform: c.config.DesktopPlatform, NIMID: nimID, NIMToken: token, NIMAuthType: authType}
 	if raw, ok := c.identity["accountId"]; ok {
 		var account uint64

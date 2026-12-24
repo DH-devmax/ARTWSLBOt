@@ -97,8 +97,16 @@ def main():
                 "func (c *Client) android(", '"3.7.1"', '"3.7.3"'
             )), f"Unpinned legacy mobile adapter returned: {source.name}"
     protocol = (auth / "protocol.go").read_text()
-    assert 'const DesktopProtocolVersion = "2.8.3"' in protocol
-    assert 'const MobileProtocolVersion = "3.7.4"' in protocol
+    assert "legacyDesktopProtocolVersion" not in protocol
+    assert "return supportedProtocol(deployment) && session == deployment" in protocol
+    assert 'const DesktopProtocolVersion = "2.8.5"' in protocol
+    assert 'const DesktopLoginVersion = DesktopProtocolVersion' in protocol
+    assert 'const DesktopImportVersion = DesktopProtocolVersion' in protocol
+    assert 'const AndroidReleaseVersion = "3.7.5"' in protocol
+    assert "MobileProfileAvailable = MobileProtocolVersion == AndroidReleaseVersion" in protocol
+    assert "profile.Version == DesktopProtocolVersion" in (auth / "renewal_identity.go").read_text()
+    for entry in ("config.go", "manager.go", "client.go", "mobile.go"):
+        assert "!MobileProfileAvailable" in (auth / entry).read_text()
     mobile = (auth / "mobile.go").read_text()
     assert "func ResumeMobile(" in mobile and "func (c *Client) finishMobile(" in mobile
     assert 'saved.NIMID != ""' in mobile and 'saved.NIMToken != ""' in mobile
@@ -107,7 +115,7 @@ def main():
     for forbidden in ("NIMToken:", "NIMID:", '"/v1/user/get-nim-token"', "IMDial", "RefreshToken"):
         assert forbidden not in mobile, forbidden
     restore = (auth / "resume.go").read_text()
-    assert "saved.ProtocolVersion != d.ProtocolVersion" in restore and "validateDeploymentMode(d, false)" in restore
+    assert "!DesktopSessionCompatible(d.ProtocolVersion, saved.ProtocolVersion)" in restore and "validateDeploymentMode(d, false)" in restore
     companion = (ROOT / "internal/gateway/mobile_search.go").read_text()
     assert "nativeauth.ResumeMobile(" in companion
     assert "native-mobile-session:" in companion

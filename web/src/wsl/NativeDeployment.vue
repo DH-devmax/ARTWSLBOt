@@ -19,8 +19,8 @@
     />
     <ElAlert
       v-if="status.migration_required"
-      title="移动端接入已移除"
-      description="旧配置和会话不能直接转换为桌面端，请导入桌面协议配置后重新登录。"
+      title="当前配置版本已停用"
+      description="请导入新版完整桌面配置后重新登录。仅修改版本号不能升级旧配置或会话。"
       type="warning"
       :closable="false"
     />
@@ -28,15 +28,20 @@
       <ElDescriptionsItem label="配置">{{
         status.configured ? '已配置' : '尚未导入'
       }}</ElDescriptionsItem>
+      <ElDescriptionsItem label="可导入版本">{{
+        status.import_protocol || '—'
+      }}</ElDescriptionsItem>
       <ElDescriptionsItem label="协议版本">{{ status.protocol_version || '—' }}</ElDescriptionsItem>
       <ElDescriptionsItem label="服务地址">{{ status.origin || '—' }}</ElDescriptionsItem>
       <ElDescriptionsItem label="加密运行库">{{
         status.crypto_ready ? '可用' : '未启用 libsodium 构建'
       }}</ElDescriptionsItem>
       <ElDescriptionsItem label="业务终端">{{
-        status.device?.desktop_platform === 'macos'
-          ? 'macOS 桌面端（2.8.3）'
-          : 'Windows 桌面端（2.8.3）'
+        !status.configured
+          ? '—'
+          : status.device?.desktop_platform === 'macos'
+            ? 'macOS 桌面端'
+            : 'Windows 桌面端'
       }}</ElDescriptionsItem>
       <ElDescriptionsItem label="业务设备指纹">{{
         status.device?.business_fingerprint || '无'
@@ -168,6 +173,7 @@
     try {
       await api('/native-deployment', 'PUT', {
         version: status.value.version || 0,
+        preserve_if_unchanged: true,
         configuration: configuration.value
       })
       if (current === generation) {

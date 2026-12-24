@@ -60,39 +60,31 @@ func (m *ReceiverManager) connectionSession(ctx context.Context, w *receiverWork
 }
 
 func (m *ReceiverManager) renewConnectionSession(ctx context.Context, w *receiverWorker) (nativeauth.Deployment, savedNativeSession, string, string, error) {
-	d, saved, key, cursor, err := m.load(ctx, w.spec)
+	var base SettingSnapshot
+	d, saved, key, cursor, err := m.loadSnapshot(ctx, w.spec, &base)
 	if err != nil {
 		return d, saved, "", "", err
 	}
-	// Ephemeral tokens are refreshed once before connecting, as in the pinned
-	// AstrBot adapter. Never reuse a possibly consumed callback/dynamic token.
 	if saved.Session.NIMAuthType != 0 {
 		client, restoreErr := nativeauth.Resume(d, saved.Session, m.IDs(saved.DeploymentVersion))
 		if restoreErr != nil {
 			return d, saved, "", "", restoreErr
 		}
-		fresh, renewErr := client.RenewIM(ctx, saved.Session)
-		client.Close()
-		if renewErr != nil {
-			return d, saved, "", "", renewErr
+		defer client.Close()
+		first := saved.freshCallback(time.Now())
+		if !first {
+			saved.Session, err = client.RenewIM(ctx, saved.Session)
+			if err != nil {
+				return d, savedNativeSession{}, "", "", err
+			}
 		}
-		saved.Session = fresh
-		plain, marshalErr := json.Marshal(saved)
-		if marshalErr != nil {
-			return d, saved, "", "", marshalErr
+		if err = m.saveConnectionSession(ctx, w.spec, base, saved); err != nil {
+			return d, savedNativeSession{}, "", "", err
 		}
-		sealed, sealErr := m.Vault.Seal("native-session:"+w.spec.ID, plain)
-		clear(plain)
-		if sealErr != nil {
-			return d, saved, "", "", sealErr
+		if first && !saved.freshCallback(time.Now()) {
+			return d, savedNativeSession{}, "", "", errors.New("receiver_configuration_unavailable")
 		}
-		tag, saveErr := m.DB.Exec(ctx, `UPDATE accounts a SET credential_sealed=$1 WHERE a.id=$2 AND a.epoch=$3
-            AND a.auth_state='authenticated' AND EXISTS(SELECT 1 FROM account_receivers r WHERE r.account_id=a.id
-                AND r.enabled AND r.revision=$4 AND r.owner=$5 AND r.lease_until>now())`,
-			sealed, w.spec.ID, w.spec.Epoch, w.spec.Revision, m.owner)
-		if saveErr != nil || tag.RowsAffected() != 1 {
-			return d, saved, "", "", errors.New("receiver_database_unavailable")
-		}
+		saved.FirstIMAt = 0
 	}
 	return d, saved, key, cursor, nil
 }

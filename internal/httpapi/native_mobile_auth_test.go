@@ -96,6 +96,56 @@ func TestPostgresNativeMobileSearchAuth(t *testing.T) {
 	desktop.ProtocolVersion, desktop.AppVersion, desktop.AppHash = nativeauth.DesktopProtocolVersion, 0, ""
 	desktopEncoded, _ := json.Marshal(desktop)
 	expect(t, admin, "PUT", "/native-deployment", map[string]any{"version": 0, "configuration": string(desktopEncoded)}, 200)
+	if !nativeauth.MobileProfileAvailable {
+		account := field(t, expect(t, admin, "POST", "/accounts", map[string]string{"name": "Archived companion"}, 201), "id")
+		path := "/accounts/" + account + "/native-mobile-auth"
+		expect(t, customer, "GET", path, nil, 403)
+		expect(t, customer, "POST", path, map[string]int{"version": 1}, 403)
+		sealed, err := vault.Seal("native-mobile-deployment:v1", encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = db.Platform.Exec(ctx, `INSERT INTO native_mobile_deployment(sealed,version) VALUES($1,7)`, sealed); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = db.Platform.Exec(ctx, `UPDATE accounts SET native_uid='123',auth_state='authenticated',
+			credential_sealed='\x0102',connection_enabled=true WHERE id=$1`, account); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = db.Platform.Exec(ctx, `INSERT INTO native_mobile_sessions
+			(account_id,native_uid,account_epoch,deployment_version,credential_sealed,state)
+			VALUES($1,'123',1,7,'\x0304','authenticated')`, account); err != nil {
+			t.Fatal(err)
+		}
+		s.NativeMobile.Factory = func(nativeauth.Deployment) (nativeauth.AuthClient, error) {
+			t.Fatal("unavailable companion reached authentication")
+			return nil, nil
+		}
+		for _, version := range []string{"3.7.4", "3.7.5"} {
+			d.ProtocolVersion = version
+			raw, _ := json.Marshal(d)
+			expect(t, admin, "PUT", "/native-mobile-deployment", map[string]any{"version": 7, "configuration": string(raw)}, 409)
+		}
+		info := expect(t, admin, "GET", "/native-mobile-deployment", nil, 200)
+		if boolField(info, "configured") || boolField(info, "profile_available") || !bytes.Contains(info, []byte(`"version":7`)) ||
+			!bytes.Contains(info, []byte(`"latest":"3.7.5"`)) || bytes.Contains(info, []byte("origin")) || bytes.Contains(info, []byte(key)) {
+			t.Fatal("unexpected disabled Android deployment status")
+		}
+		status := expect(t, admin, "GET", path, nil, 200)
+		if boolField(status, "available") || field(t, status, "blocked_reason") != "native_mobile_profile_unavailable" {
+			t.Fatal("stale mobile session advertised as available")
+		}
+		expect(t, admin, "POST", path, map[string]int{"version": 1}, 409)
+		var preserved bool
+		if err = db.Platform.QueryRow(ctx, `SELECT d.version=7 AND d.sealed=$2 AND m.credential_sealed='\x0304'
+			AND m.version=1 AND m.request_count=0 AND a.credential_sealed='\x0102' AND a.connection_enabled
+			FROM accounts a JOIN native_mobile_sessions m ON a.id=m.account_id CROSS JOIN native_mobile_deployment d
+			WHERE a.id=$1`, account, sealed).Scan(&preserved); err != nil || !preserved {
+			t.Fatal("blocked companion changed stored state", err)
+		}
+		expect(t, admin, "DELETE", "/accounts/"+account+"/native-mobile-session", map[string]int{"version": 1}, 200)
+		return
+	}
 	expect(t, admin, "PUT", "/native-mobile-deployment", map[string]any{"version": 0, "configuration": string(encoded)}, 200)
 	expect(t, admin, "PUT", "/native-mobile-deployment", map[string]any{"version": 0, "configuration": string(encoded)}, 409)
 	response := expect(t, admin, "GET", "/native-mobile-deployment", nil, 200)

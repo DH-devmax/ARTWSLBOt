@@ -8,8 +8,17 @@ import (
 	"wangshangliao/internal/nativewire"
 )
 
-const DesktopProtocolVersion = "2.8.3"
+// Release pins are reviewed together with the adapters. The comparison feed
+// cannot select wire parameters or relabel an existing deployment/session.
+const DesktopProtocolVersion = "2.8.5"
+const DesktopImportVersion = DesktopProtocolVersion
+const DesktopLoginVersion = DesktopProtocolVersion
+const AndroidReleaseVersion = "3.7.5"
+
+// The archived codec and its artifact identity are inseparable. They are not
+// an admission policy for the current Android release.
 const MobileProtocolVersion = "3.7.4"
+const MobileProfileAvailable = MobileProtocolVersion == AndroidReleaseVersion
 
 // Identity of the fixed, signed Android 3.7.4 APK, not a caller-selected hash.
 const android374AppHash = "3C:F2:35:2F:6D:B2:85:67:98:25:B1:2F:06:5E:FC:5C:7A:AC:0F:6D:74:67:DA:4E:F9:50:05:58:C4:42:F1:96=5D499D6530B3C4DC2787F668CF85F7A676CB45B85E71F3FD8105006D1B732A45"
@@ -21,6 +30,13 @@ const mobileExchangeVersion uint64 = 1703240058617
 
 func supportedProtocol(version string) bool {
 	return version == DesktopProtocolVersion
+}
+
+// SupportsDesktopProtocol limits the gateway to the current desktop release.
+func SupportsDesktopProtocol(version string) bool { return supportedProtocol(version) }
+
+func DesktopSessionCompatible(deployment, session string) bool {
+	return supportedProtocol(deployment) && session == deployment
 }
 
 func supportedDesktop(platform string) bool {

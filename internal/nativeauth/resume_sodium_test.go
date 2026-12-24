@@ -17,6 +17,36 @@ import (
 	"wangshangliao/internal/nativewire"
 )
 
+func TestDesktopSessionUpgradeAndRollback(t *testing.T) {
+	for _, tc := range []struct {
+		deployment, session string
+		ok                  bool
+	}{
+		{"2.8.3", "2.8.3", false}, {"2.8.3", "2.8.5", false}, {"2.8.5", "2.8.5", true},
+		{"2.8.4", "2.8.5", false}, {"2.8.5", "2.8.4", false}, {"2.8.6", "2.8.6", false},
+		{"2.8.5", "2.8.3", false}, {"2.8.3", "2.8.4", false}, {"2.8.3", MobileProtocolVersion, false},
+	} {
+		d := syntheticDeployment()
+		saved := callbackSession(t, d)
+		d.ProtocolVersion = tc.deployment
+		saved.ProtocolVersion = tc.session
+		client, err := Resume(d, saved, nil)
+		if err == nil {
+			client.Close()
+		}
+		if (err == nil) != tc.ok {
+			t.Errorf("deployment %s / session %s: %v", tc.deployment, tc.session, err)
+		}
+		if tc.ok {
+			saved.Device++
+			if bad, err := Resume(d, saved, nil); err == nil {
+				bad.Close()
+				t.Error("accepted mismatched device")
+			}
+		}
+	}
+}
+
 func TestResumeBindsSavedSessionWithoutLogin(t *testing.T) {
 	d := syntheticDeployment()
 	base, err := NewClient(d)
@@ -72,7 +102,7 @@ func callbackSession(t *testing.T, d Deployment) Session {
 		NIMID: "synthetic-peer", NIMToken: "synthetic-old-im", NIMAuthType: 2}
 }
 
-func TestRenewIMUsesAuthenticatedDesktopDefaultWithoutRetry(t *testing.T) {
+func TestRenewIMSyntheticProfileWithoutRetry(t *testing.T) {
 	for _, test := range []struct {
 		name, response, failure string
 		number                  int
@@ -96,6 +126,7 @@ func TestRenewIMUsesAuthenticatedDesktopDefaultWithoutRetry(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer c.Close()
+			c.renewal = syntheticRenewalProfile()
 			key, _ := decodeKey(d.BodyKey)
 			defer clear(key)
 			var calls atomic.Int32
@@ -123,10 +154,7 @@ func TestRenewIMUsesAuthenticatedDesktopDefaultWithoutRetry(t *testing.T) {
 				var identity desktopRenewalClient
 				identityErr := json.Unmarshal(params["client"], &identity)
 				if decodeErr != nil || len(params) != 2 || string(params["nimDeviceId"]) != `"synthetic-device"` ||
-					identityErr != nil || identity.Kind != "CLIENT_KIND_DESKTOP_MAC_ARM64" ||
-					identity.Version != "2.8.4" ||
-					identity.V1 != "2d3366f53767465ac3833c82c5c095e9c1edbadf47c0f6b776ac6201ef829aeb" ||
-					identity.V2 != "34251676bf6ecfacb4a14365b14e5e5690d4b818f06c71a088b2847225ec6cef" ||
+					identityErr != nil || identity != syntheticRenewalProfile() ||
 					fields[4] != saved.UID || params["uid"] != nil || params["loginToken"] != nil {
 					t.Error("final encrypted body lost the reviewed profile or acquired a login branch")
 				}
@@ -135,7 +163,7 @@ func TestRenewIMUsesAuthenticatedDesktopDefaultWithoutRetry(t *testing.T) {
 			})}
 			renewed, err := c.RenewIM(context.Background(), saved)
 			if calls.Load() != 1 || !reflect.DeepEqual(saved, before) ||
-				c.config.ProtocolVersion != "2.8.3" || c.fields[0] != saved.Device {
+				c.config.ProtocolVersion != d.ProtocolVersion || c.fields[0] != saved.Device {
 				t.Fatal("renewal retried, relabeled the saved codec or changed the original credentials")
 			}
 			if test.number == 401 {
@@ -172,6 +200,7 @@ func TestRenewIMRejectsUnverifiedProfilesBeforeSubmission(t *testing.T) {
 		name, platform, code string
 		mode                 int
 	}{
+		{"macos", "macos", "native_client_profile_unavailable", 2},
 		{"windows", "windows", "native_client_profile_unavailable", 2},
 		{"implicit-windows", "", "native_client_profile_unavailable", 2},
 		{"static", "macos", "native_nim_token_invalid", 0},
@@ -195,6 +224,9 @@ func TestRenewIMRejectsUnverifiedProfilesBeforeSubmission(t *testing.T) {
 				return nil, errors.New("synthetic-unexpected-submission")
 			})}
 			renewed, err := c.RenewIM(context.Background(), saved)
+			if _, directErr := c.Request(t.Context(), "/v1/user/get-nim-token", nil); directErr == nil {
+				t.Fatal("generic request accepted renewal")
+			}
 			var rejected *Error
 			if !errors.As(err, &rejected) || rejected.Code != test.code ||
 				rejected.Number != 0 || rejected.Diagnostic != "" || rejected.Submitted ||

@@ -37,7 +37,7 @@ func newSyntheticMobileClient(t *testing.T) (*Client, []byte) {
 	d.ServerKey = base64.StdEncoding.EncodeToString(serverPublic)
 	// A deployment cannot override the fixed Android transport identity.
 	d.Headers = map[string]string{"x-device": "1", "x-client": "11", "x-version": "desktop"}
-	value, err := NewMobileClient(d)
+	value, err := newClient(d, true)
 	if err != nil {
 		t.Fatal("synthetic mobile client rejected", err)
 	}
@@ -370,7 +370,7 @@ func TestMobileManagerManualDeviceSMSAndSecurityFlow(t *testing.T) {
 		allocated.Add(1)
 		return nextRequestID(&counter, now)
 	}
-	v, err := m.Start("owner", "account", syntheticMobileDeployment(),
+	v, err := m.startFixture("owner", "account", syntheticMobileDeployment(),
 		func(_ context.Context, s Session, nickname string) error {
 			if s.UID != 123 || s.AccountID != "456" || s.JWT != "rotated-synthetic-jwt" ||
 				s.ProtocolVersion != MobileProtocolVersion || s.NIMID != "" || s.NIMToken != "" ||
@@ -420,7 +420,7 @@ func syntheticMobileSaved(c *Client) Session {
 func TestMobileResumeBindsIndependentBusinessCredentials(t *testing.T) {
 	c, _ := newSyntheticMobileClient(t)
 	d, saved := c.config, syntheticMobileSaved(c)
-	resumed, err := ResumeMobile(d, saved, c.requestIDs)
+	resumed, err := resumeMobile(d, saved, c.requestIDs)
 	if err != nil {
 		t.Fatal("bound mobile session could not resume", err)
 	}
@@ -449,12 +449,12 @@ func TestMobileResumeBindsIndependentBusinessCredentials(t *testing.T) {
 		s := saved
 		s.MAC = bytes.Clone(saved.MAC)
 		mutate(&s)
-		if value, err := ResumeMobile(d, s, c.requestIDs); err == nil {
+		if value, err := resumeMobile(d, s, c.requestIDs); err == nil {
 			value.Close()
 			t.Fatal("foreign or IM credentials resumed as a mobile companion")
 		}
 	}
-	if _, err := ResumeMobile(d, saved, nil); err == nil {
+	if _, err := resumeMobile(d, saved, nil); err == nil {
 		t.Fatal("mobile resume created an independent nonce source")
 	}
 	if value, err := Resume(d, saved, c.requestIDs); err == nil {

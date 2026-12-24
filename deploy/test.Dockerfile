@@ -1,4 +1,4 @@
-FROM golang:1.27.4-alpine
+FROM golang:1.27.5-alpine
 RUN apk add --no-cache build-base pkgconf libsodium-dev python3 py3-yaml git
 WORKDIR /src
 COPY go.mod go.sum ./

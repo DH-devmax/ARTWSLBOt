@@ -18,7 +18,7 @@
     <ElSkeleton v-if="loading && !deployment" :rows="4" animated />
     <ElDescriptions v-if="deployment && status" :column="1" border>
       <ElDescriptionsItem label="手机搜索配置">{{
-        deployment.configured ? '已配置' : '尚未导入'
+        !deployment.profile_available ? '暂不可用' : deployment.configured ? '已配置' : '尚未导入'
       }}</ElDescriptionsItem>
       <ElDescriptionsItem label="配置版本">{{ deployment.version }}</ElDescriptionsItem>
       <ElDescriptionsItem label="协议版本">{{
@@ -30,7 +30,13 @@
       }}</ElDescriptionsItem>
       <ElDescriptionsItem label="业务搜索会话">
         <ElTag :type="status.available ? 'success' : 'info'">{{
-          status.available ? '可用' : status.configured ? '需要重新认证' : '尚未保存'
+          !deployment.profile_available
+            ? '已停用'
+            : status.available
+              ? '可用'
+              : status.configured
+                ? '需要重新认证'
+                : '尚未保存'
         }}</ElTag>
       </ElDescriptionsItem>
       <ElDescriptionsItem label="认证时间">{{
@@ -45,7 +51,7 @@
       type="warning"
       :closable="false"
     />
-    <ElForm label-position="top" @submit.prevent="save">
+    <ElForm v-if="deployment?.profile_available" label-position="top" @submit.prevent="save">
       <ElFormItem label="手机搜索协议配置 JSON">
         <input
           ref="fileInput"
@@ -74,6 +80,7 @@
         </ElTooltip>
         <ElButton @click="close">关闭</ElButton>
         <ElButton
+          v-if="deployment?.profile_available"
           :icon="Upload"
           :loading="saving"
           :disabled="!configuration || !fresh || loading"
@@ -81,6 +88,7 @@
           >导入并保存</ElButton
         >
         <ElButton
+          v-if="deployment?.profile_available"
           type="primary"
           :icon="Key"
           :disabled="!canAuthenticate"
@@ -123,6 +131,7 @@
 
   interface Deployment {
     configured: boolean
+    profile_available: boolean
     version: number
     origin?: string
     protocol_version?: string
@@ -177,7 +186,8 @@
       fresh.value &&
       !loading.value &&
       !saving.value &&
-      !!deployment.value?.configured &&
+      !!deployment.value?.profile_available &&
+      deployment.value.configured &&
       !!deployment.value.crypto_ready &&
       !!status.value &&
       status.value.blocked_reason !== 'native_mobile_account_unavailable'
@@ -243,18 +253,23 @@
       )
         throw new Error(errorText('native_mobile_configuration_invalid'))
       // Retain only the public status projection, never returned configuration.
+      const supported =
+        config.profile_available === true &&
+        value.blocked_reason !== 'native_mobile_profile_unavailable'
+      if (!supported) clearConfiguration()
       deployment.value = {
-        configured: config.configured === true,
+        profile_available: supported,
+        configured: supported && config.configured === true,
         version: config.version,
         origin: config.origin,
         protocol_version: config.protocol_version,
         crypto_ready: config.crypto_ready === true
       }
       status.value = {
-        available: value.available === true,
+        available: supported && value.available === true,
         configured: value.configured === true,
         version: value.version,
-        blocked_reason: value.blocked_reason,
+        blocked_reason: supported ? value.blocked_reason : 'native_mobile_profile_unavailable',
         authenticated_at: value.authenticated_at
       }
       fresh.value = true
@@ -297,6 +312,7 @@
     if (
       !visible.value ||
       !allowed.value ||
+      !deployment.value?.profile_available ||
       !fresh.value ||
       !configuration.value ||
       loading.value ||

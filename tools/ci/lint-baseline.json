@@ -115,13 +115,6 @@
     },
     {
       "tool": "prettier",
-      "file": "web/src/wsl/api.ts",
-      "rule": "format",
-      "code_fingerprint": "8474836eafe733ed9f32a43ec066e20b7fb1bda0a34a7bfa16a11bc03b9429d2",
-      "count": 1
-    },
-    {
-      "tool": "prettier",
       "file": "web/src/wsl/assistant/PlatformAssistant.vue",
       "rule": "format",
       "code_fingerprint": "e2842e795183337911b07f664a8da94aadeb6ab14594126b5d79a25552c199df",

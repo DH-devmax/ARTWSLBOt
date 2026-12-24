@@ -21,7 +21,7 @@ func TestMobileRequestCountSourceSurvivesResumedClientsAndUnknownResponse(t *tes
 		return allocated.Add(1) - 1, nil
 	})
 	for range 3 {
-		c, err := ResumeMobile(base.config, saved, base.requestIDs, source)
+		c, err := resumeMobile(base.config, saved, base.requestIDs, source)
 		if err != nil {
 			t.Fatal("mobile resume rejected its request-count source", err)
 		}
@@ -99,7 +99,7 @@ func TestMobileRequestCountSourceFailuresStayBeforeTransport(t *testing.T) {
 				}
 				return 0, nil
 			})
-			c, err := ResumeMobile(base.config, syntheticMobileSaved(base), ids, counts)
+			c, err := resumeMobile(base.config, syntheticMobileSaved(base), ids, counts)
 			if err != nil {
 				t.Fatal("count-aware mobile resume failed", err)
 			}
@@ -172,12 +172,12 @@ func TestMobileRequestCountSourceFailuresStayBeforeTransport(t *testing.T) {
 func TestMobileRequestCountSourceOptionalCompatibility(t *testing.T) {
 	base, _ := newSyntheticMobileClient(t)
 	saved := syntheticMobileSaved(base)
-	if c, err := ResumeMobile(base.config, saved, base.requestIDs, nil, nil); err == nil {
+	if c, err := resumeMobile(base.config, saved, base.requestIDs, nil, nil); err == nil {
 		c.Close()
 		t.Fatal("mobile resume silently accepted ambiguous count sources")
 	}
 	for _, sources := range [][]RequestCountSource{nil, {nil}} {
-		c, err := ResumeMobile(base.config, saved, base.requestIDs, sources...)
+		c, err := resumeMobile(base.config, saved, base.requestIDs, sources...)
 		if err != nil {
 			t.Fatal("legacy mobile resume without a counter source stopped working", err)
 		}

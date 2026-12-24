@@ -11,6 +11,7 @@ async (page, fixtureMe, contracts) => {
   const saved = await page.evaluate(() => Object.fromEntries(Object.entries(sessionStorage).filter(([key]) => key.startsWith('wsl:')))).catch(() => ({}))
   const account = { id: '60000000-0000-4000-8000-000000000001', name: '验证回归', version: 1, workspace: 'wsl', auth_state: 'not_authenticated', runtime_state: 'disconnected' }
   let flow, sequence = 0, posts = 0, signupStarts = 0, signupSubmissions = 0, result = 'unknown', migration = false
+  let receiverEnabled = false, receiverWrites = 0
   const pattern = '**/api/v1/**'
   const handler = async (route) => {
     const req = route.request(), path = new URL(req.url()).pathname.replace('/api/v1', '')
@@ -20,13 +21,15 @@ async (page, fixtureMe, contracts) => {
       else if (path === '/workspaces') data = { items: [{ id: 'user', name: '用户中心' }, { id: 'wsl', name: '旺商聊机器人' }] }
       else if (path === '/accounts') data = [account]
       else if (path === '/native-deployment') data = migration
-        ? {configured:false,crypto_ready:true,version:7,migration_required:true,login_adapter:'desktop',supported_protocol:'2.8.3'}
+        ? {configured:false,crypto_ready:true,version:7,migration_required:true,login_adapter:'desktop',supported_protocol:'2.8.5'}
         : { configured: true, crypto_ready: true,
-        login_adapter:'desktop', supported_protocol:'2.8.3',
+        login_adapter:'desktop', supported_protocol:'2.8.5',
         device: { business_client: 'desktop', business_fingerprint: 'synthetic-device', im_client: 'web', im_fingerprint: 'synthetic-im', coexistence: 'unverified' } }
       else if (path === '/overview') data = { accounts: 1, groups: 0 }
-      else if (path === `/accounts/${account.id}/receiver`) data = { enabled: false, revision: 0 }
+      else if (path === `/accounts/${account.id}/receiver`) data = { enabled: receiverEnabled, revision: 0 }
       else if (path.includes('/native-auth/')) data = flow
+    } else if (req.method() === 'PUT' && path === `/accounts/${account.id}/receiver`) {
+      receiverWrites++
     } else if (req.method() === 'POST' && (path === `/accounts/${account.id}/native-auth` || path === '/native-signup')) {
       const signup = path === '/native-signup'
       if (signup) {
@@ -211,8 +214,13 @@ async (page, fixtureMe, contracts) => {
     migration=true
     const before=sequence
     await page.reload()
+    receiverEnabled = true
     await page.getByRole('button',{name:`登录 ${account.name}`,exact:true}).click()
-    await dialog.getByText('移动端接入已移除，请先导入桌面端协议配置',{exact:true}).waitFor()
+    await page.getByText('当前桌面配置不可用，已保留原连接。请先核对协议配置。',{exact:true}).waitFor()
+    if(receiverWrites || sequence!==before)throw new Error('An obsolete deployment interrupted the receiver')
+    receiverEnabled = false
+    await page.getByRole('button',{name:`登录 ${account.name}`,exact:true}).click()
+    await dialog.getByText('当前配置版本已停用，请先导入最新版桌面配置',{exact:true}).waitFor()
     if(sequence!==before || await dialog.getByRole('textbox',{name:'原生账号密码',exact:true}).count() ||
       await dialog.getByRole('button',{name:'验证并登录',exact:true}).count())throw new Error('Legacy mobile profile still exposed a usable login flow')
     await page.setViewportSize({width:647,height:779})

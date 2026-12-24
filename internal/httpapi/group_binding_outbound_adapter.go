@@ -142,6 +142,8 @@ func bindingOutboundReadError(err error) error {
 		code = chili.Code
 	}
 	switch code {
+	case "native_mobile_profile_unavailable":
+		return control.Denied(http.StatusConflict, code)
 	case "native_mobile_search_required", "native_mobile_reauth_required", "native_mobile_search_changed",
 		"native_mobile_configuration_invalid", "native_mobile_configuration_changed":
 		return control.Denied(http.StatusConflict, "native_mobile_search_required")

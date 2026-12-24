@@ -16,10 +16,41 @@ func syntheticMobileDeployment() Deployment {
 	return d
 }
 
+func TestOutdatedMobileAdapterIsUnavailable(t *testing.T) {
+	m := NewMobileManager()
+	t.Cleanup(m.Close)
+	m.Factory = func(Deployment) (AuthClient, error) {
+		t.Fatal("disabled adapter reached the authentication factory")
+		return nil, nil
+	}
+	for _, version := range []string{"3.7.4", "3.7.5", "3.7.6"} {
+		d := syntheticMobileDeployment()
+		d.ProtocolVersion = version
+		raw, _ := json.Marshal(d)
+		_, parseErr := ParseMobileDeployment(raw)
+		_, createErr := NewMobileClient(d)
+		_, resumeErr := ResumeMobile(d, Session{}, nil)
+		_, startErr := m.Start("owner", "account", d, nil)
+		for _, err := range []error{parseErr, createErr, resumeErr, startErr} {
+			if err == nil || err.Error() != "native_mobile_profile_unavailable" {
+				t.Fatalf("version %s: expected denial before use, got %v", version, err)
+			}
+		}
+	}
+	if len(m.starts) != 0 || m.ActiveAccount("account") {
+		t.Fatal("blocked mobile authentication consumed a start or created a transaction")
+	}
+}
+
+// Exercise the offline codec and manager independently of release admission.
+func (m *Manager) startFixture(owner, account string, d Deployment, commit func(context.Context, Session, string) error, ids ...RequestIDSource) (View, error) {
+	return m.start(owner, account, d, commit, nil, ids...)
+}
+
 func TestMobileDeploymentIsPinnedAndSeparate(t *testing.T) {
 	d := syntheticMobileDeployment()
 	raw, _ := json.Marshal(d)
-	parsed, err := ParseMobileDeployment(raw)
+	parsed, err := parseDeployment(raw, true)
 	if err != nil || parsed.AppVersion != 337 || parsed.ProtocolVersion != MobileProtocolVersion {
 		t.Fatal("fixed mobile deployment rejected", err)
 	}
@@ -42,10 +73,10 @@ func TestMobileDeploymentIsPinnedAndSeparate(t *testing.T) {
 		d := syntheticMobileDeployment()
 		change(&d)
 		raw, _ := json.Marshal(d)
-		if _, err := ParseMobileDeployment(raw); err == nil {
+		if _, err := parseDeployment(raw, true); err == nil {
 			t.Fatal("unpinned or malformed mobile deployment accepted")
 		}
-		if client, err := NewMobileClient(d); err == nil {
+		if client, err := newClient(d, true); err == nil {
 			client.Close()
 			t.Fatal("constructor accepted an invalid mobile deployment")
 		}
@@ -58,7 +89,7 @@ func TestMobileDeploymentIsPinnedAndSeparate(t *testing.T) {
 		}
 	}
 	for _, raw := range [][]byte{nil, []byte("{} {}"), []byte("[]"), bytes.Repeat([]byte("x"), 60001)} {
-		if _, err := ParseMobileDeployment(raw); err == nil {
+		if _, err := parseDeployment(raw, true); err == nil {
 			t.Fatal("invalid mobile document accepted")
 		}
 	}
@@ -148,14 +179,14 @@ func TestMobileManagerModesAndSingleCommit(t *testing.T) {
 	f := &mobileManagerClient{}
 	m.Factory = func(Deployment) (AuthClient, error) { return f, nil }
 	d := syntheticMobileDeployment()
-	if _, err := m.Start("owner", "account", syntheticDeployment(), nil); err == nil {
+	if _, err := m.startFixture("owner", "account", syntheticDeployment(), nil); err == nil {
 		t.Fatal("mobile manager accepted desktop configuration")
 	}
 	if _, err := m.StartSignup("owner", "account", d, SignupHooks{}, nil); err == nil {
 		t.Fatal("mobile manager exposed signup")
 	}
 	var commits atomic.Int32
-	v, err := m.Start("owner", "account", d, func(_ context.Context, s Session, _ string) error {
+	v, err := m.startFixture("owner", "account", d, func(_ context.Context, s Session, _ string) error {
 		if s.UID != 123 || s.ProtocolVersion != MobileProtocolVersion || s.NIMToken != "" {
 			t.Error("wrong authentication mode reached commit")
 		}
@@ -179,7 +210,7 @@ func TestMobileManagerModesAndSingleCommit(t *testing.T) {
 	m.Close()
 	next := &mobileManagerClient{}
 	m.Factory = func(Deployment) (AuthClient, error) { return next, nil }
-	fresh, err := m.Start("owner", "account", d, func(_ context.Context, s Session, _ string) error {
+	fresh, err := m.startFixture("owner", "account", d, func(_ context.Context, s Session, _ string) error {
 		commits.Add(1)
 		return nil
 	})
@@ -201,7 +232,7 @@ func TestMobileManagerCloseCancelsAndJoins(t *testing.T) {
 		cancelled: make(chan struct{}), release: make(chan struct{})}
 	m.Factory = func(Deployment) (AuthClient, error) { return f, nil }
 	var commits atomic.Int32
-	v, err := m.Start("owner", "account", syntheticMobileDeployment(),
+	v, err := m.startFixture("owner", "account", syntheticMobileDeployment(),
 		func(context.Context, Session, string) error { commits.Add(1); return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -222,7 +253,7 @@ func TestMobileManagerCloseCancelsAndJoins(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("close did not cancel active authentication")
 	}
-	if _, err := m.Start("owner", "new-account", syntheticMobileDeployment(), nil); err == nil {
+	if _, err := m.startFixture("owner", "new-account", syntheticMobileDeployment(), nil); err == nil {
 		t.Error("manager started new work while joining cancelled authentication")
 	}
 	if _, err := m.Action("owner", "account", v.ID, Input{Action: "password"}); err == nil {
@@ -254,7 +285,7 @@ func TestManagerClosePreservesConfigurationReloadForBothModes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			defer m.Close()
 			m.Factory = func(Deployment) (AuthClient, error) { return &mobileManagerClient{}, nil }
-			old, err := m.Start("owner", "account", d, nil)
+			old, err := m.startFixture("owner", "account", d, nil)
 			if err != nil {
 				t.Fatal("initial configuration could not start a transaction", err)
 			}
@@ -263,7 +294,7 @@ func TestManagerClosePreservesConfigurationReloadForBothModes(t *testing.T) {
 				t.Fatal("configuration reload retained an old authentication transaction")
 			}
 			var commits atomic.Int32
-			fresh, err := m.Start("owner", "account", d,
+			fresh, err := m.startFixture("owner", "account", d,
 				func(context.Context, Session, string) error { commits.Add(1); return nil })
 			if err != nil || fresh.ID == old.ID {
 				t.Fatal("configuration reload disabled its existing manager", err)

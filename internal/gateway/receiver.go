@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -432,18 +433,94 @@ func saveReceiverState(ctx context.Context, owner *pgx.Conn, spec receiverSpec, 
 type savedNativeSession struct {
 	DeploymentVersion int64              `json:"deployment_version"`
 	Session           nativeauth.Session `json:"session"`
+	FirstIMAt         int64              `json:"first_im_at,omitempty"`
+}
+
+// CheckWSLReceiverVersion runs under the account lock, before rearming would
+// erase a terminal snapshot. It never consumes the handoff or starts a client.
+func (m *ReceiverManager) CheckWSLReceiverVersion(ctx context.Context, tx pgx.Tx, account string) error {
+	var deployment, credential []byte
+	var version int64
+	err := tx.QueryRow(ctx, `SELECT d.sealed,d.version,a.credential_sealed FROM native_deployment d
+		CROSS JOIN accounts a WHERE d.singleton AND a.id=$1 AND a.platform='wsl'`, account).
+		Scan(&deployment, &version, &credential)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &nativeauth.Error{Code: "native_deployment_missing"}
+	}
+	if err != nil {
+		return err
+	}
+	raw, err := m.Vault.Open("native-deployment:v1", deployment)
+	if err != nil {
+		return &nativeauth.Error{Code: "native_deployment_unreadable"}
+	}
+	d, err := nativeauth.ParseDeployment(raw)
+	clear(raw)
+	if err != nil {
+		return &nativeauth.Error{Code: "native_desktop_configuration_required"}
+	}
+	plain, err := m.Vault.Open("native-session:"+account, credential)
+	defer clear(plain)
+	var saved savedNativeSession
+	if err != nil || json.Unmarshal(plain, &saved) != nil || saved.DeploymentVersion != version ||
+		!nativeauth.DesktopSessionCompatible(d.ProtocolVersion, saved.Session.ProtocolVersion) {
+		return &nativeauth.Error{Code: "native_reauth_required"}
+	}
+	if saved.Session.NIMAuthType != 0 && !saved.freshCallback(time.Now()) && !nativeauth.DesktopRenewalAvailable() {
+		return &nativeauth.Error{Code: "native_client_profile_unavailable"}
+	}
+	return nil
+}
+
+// Local handoff deadline, not an estimate of the upstream token TTL.
+func (s savedNativeSession) freshCallback(now time.Time) bool {
+	age := now.Sub(time.UnixMilli(s.FirstIMAt))
+	return s.FirstIMAt > 0 && age >= 0 && age < time.Minute &&
+		s.Session.DesktopPlatform == "macos" && s.Session.NIMAuthType == 2 &&
+		s.Session.ProtocolVersion == nativeauth.DesktopProtocolVersion
+}
+
+// Consume the marker before dialing. Only the current lease owner with the
+// original sealed credential can win, even if two readers saw the same ticket.
+func (m *ReceiverManager) saveConnectionSession(ctx context.Context, spec receiverSpec, base SettingSnapshot, saved savedNativeSession) error {
+	saved.FirstIMAt = 0
+	plain, err := json.Marshal(saved)
+	if err != nil {
+		return err
+	}
+	sealed, err := m.Vault.Seal("native-session:"+spec.ID, plain)
+	clear(plain)
+	if err != nil {
+		return err
+	}
+	tag, err := m.DB.Exec(ctx, `UPDATE accounts a SET credential_sealed=$1
+        WHERE a.id=$2 AND a.epoch=$3 AND a.platform='wsl' AND a.native_uid=$6
+          AND a.auth_state='authenticated' AND sha256(a.credential_sealed)=$7
+          AND EXISTS(SELECT 1 FROM native_deployment WHERE singleton AND version=$8)
+          AND EXISTS(SELECT 1 FROM account_receivers r WHERE r.account_id=a.id
+            AND r.enabled AND r.revision=$4 AND r.owner=$5 AND r.lease_until>clock_timestamp())`,
+		sealed, spec.ID, spec.Epoch, spec.Revision, m.owner, spec.UID, base.CredentialDigest[:], base.DeploymentVersion)
+	if err != nil || tag.RowsAffected() != 1 {
+		return &nativeauth.Error{Code: "native_unknown_result"}
+	}
+	return nil
 }
 
 func (m *ReceiverManager) load(ctx context.Context, spec receiverSpec) (nativeauth.Deployment, savedNativeSession, string, string, error) {
+	return m.loadSnapshot(ctx, spec, nil)
+}
+
+func (m *ReceiverManager) loadSnapshot(ctx context.Context, spec receiverSpec, base *SettingSnapshot) (nativeauth.Deployment, savedNativeSession, string, string, error) {
 	var session, deployment, profile []byte
+	var accountVersion int64
 	var version int64
 	var cursor string
-	err := m.DB.QueryRow(ctx, `SELECT a.credential_sealed,d.sealed,d.version,p.sealed,r.cursor::text
+	err := m.DB.QueryRow(ctx, `SELECT a.credential_sealed,d.sealed,d.version,p.sealed,r.cursor::text,a.version
         FROM accounts a JOIN account_receivers r ON r.account_id=a.id
         CROSS JOIN native_deployment d CROSS JOIN native_im_profile p
         WHERE a.id=$1 AND a.epoch=$2 AND a.auth_state='authenticated'
             AND r.enabled AND r.revision=$3 AND r.owner=$4 AND r.lease_until>now()`,
-		spec.ID, spec.Epoch, spec.Revision, m.owner).Scan(&session, &deployment, &version, &profile, &cursor)
+		spec.ID, spec.Epoch, spec.Revision, m.owner).Scan(&session, &deployment, &version, &profile, &cursor, &accountVersion)
 	var d nativeauth.Deployment
 	var saved savedNativeSession
 	if err != nil {
@@ -467,9 +544,12 @@ func (m *ReceiverManager) load(ctx context.Context, spec receiverSpec) (nativeau
 		strconv.FormatUint(saved.Session.UID, 10) != spec.UID {
 		return d, saved, "", "", errors.New("receiver_configuration_invalid")
 	}
-	if d.ProtocolVersion != nativeauth.DesktopProtocolVersion ||
-		saved.Session.ProtocolVersion != nativeauth.DesktopProtocolVersion {
+	if !nativeauth.DesktopSessionCompatible(d.ProtocolVersion, saved.Session.ProtocolVersion) {
 		return d, saved, "", "", errors.New("receiver_configuration_invalid")
+	}
+	if base != nil {
+		base.AccountEpoch, base.AccountVersion, base.DeploymentVersion = spec.Epoch, accountVersion, version
+		base.CredentialDigest, base.SelfID = sha256.Sum256(session), spec.UID
 	}
 	return d, saved, im.AppKey, cursor, nil
 }
@@ -534,6 +614,9 @@ func receiverDiagnostic(err error) (string, int) {
 	if errors.As(err, &login) {
 		return "im_login", int(login.Code)
 	}
+	if errors.Is(err, errIMLoginUnknown) {
+		return "im_login", 0
+	}
 	var native *nativeauth.Error
 	if errors.As(err, &native) {
 		return "im_token", max(0, min(native.Number, 65535))
@@ -543,7 +626,8 @@ func receiverDiagnostic(err error) (string, int) {
 
 func receiverBlocked(code string) bool {
 	switch code {
-	case "im_kicked", "im_auth_rejected", "native_push_boundary_unknown", "receiver_configuration_invalid",
+	case "im_kicked", "im_auth_rejected", "im_login_unknown", "native_push_boundary_unknown", "receiver_configuration_invalid",
+		"native_client_profile_unavailable",
 		"native_reauth_required", "native_unknown_result", "native_session_renewal_failed":
 		return true
 	default:
@@ -570,14 +654,14 @@ func receiverError(err error) string {
 			return "native_reauth_required"
 		case "native_transport_unknown", "native_unknown_result":
 			return "native_unknown_result"
-		case "native_rate_limited":
-			return "native_rate_limited"
+		case "native_rate_limited", "native_client_profile_unavailable":
+			return native.Code
 		default:
 			return "native_session_renewal_failed"
 		}
 	}
 	switch err.Error() {
-	case "im_kicked", "im_auth_rejected", "im_disconnected", "im_connection_failed", "im_write_failed",
+	case "im_kicked", "im_auth_rejected", "im_login_unknown", "im_disconnected", "im_connection_failed", "im_write_failed",
 		"im_reply_timeout", "im_sync_timeout", "im_heartbeat_invalid", "im_discovery_failed", "im_discovery_endpoint",
 		"native_push_boundary_unknown", "bounded_ingress_full", "receiver_configuration_invalid",
 		"receiver_configuration_unavailable", "receiver_database_unavailable", "native_connection_rotation_required":

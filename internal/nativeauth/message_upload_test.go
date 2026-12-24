@@ -96,7 +96,7 @@ func TestMessageUploadDerivesMetadataAndBounds(t *testing.T) {
 func TestMessageUploadFixedOriginFenceAndUnknownAreOneShot(t *testing.T) {
 	for _, mode := range []string{"success", "guard", "disconnect", "redirect", "rate", "invalid", "rejected"} {
 		t.Run(mode, func(t *testing.T) {
-			c := &Client{config: Deployment{ProtocolVersion: "2.8.3", Origin: "https://ifeng-api01.hfjtqy.com"}, jwt: "synthetic-jwt"}
+			c := &Client{config: Deployment{ProtocolVersion: DesktopProtocolVersion, Origin: "https://ifeng-api01.hfjtqy.com"}, jwt: "synthetic-jwt"}
 			calls, guards := 0, 0
 			c.http = &http.Client{Transport: uploadRoundTrip(func(r *http.Request) (*http.Response, error) {
 				calls++
@@ -165,7 +165,7 @@ func TestMessageUploadFixedOriginFenceAndUnknownAreOneShot(t *testing.T) {
 }
 
 func TestVoiceUploadSendsValidatedMIMEAndKeepsOnlyBusinessNumber(t *testing.T) {
-	c := &Client{config: Deployment{ProtocolVersion: "2.8.3", Origin: "https://ifeng-api01.hfjtqy.com"}, jwt: "synthetic"}
+	c := &Client{config: Deployment{ProtocolVersion: DesktopProtocolVersion, Origin: "https://ifeng-api01.hfjtqy.com"}, jwt: "synthetic"}
 	calls := 0
 	c.http = &http.Client{Transport: uploadRoundTrip(func(r *http.Request) (*http.Response, error) {
 		calls++

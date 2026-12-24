@@ -16,14 +16,14 @@ type NativeCapability struct {
 
 func NativeCatalog() []NativeCapability {
 	const legacy = "已核对旧接入器 a672ef9；当前平台兼容性待验收"
-	const client = "已核对固定官方客户端开户契约；当前仅桌面 2.8.3 接入，完整链路待验收"
+	const client = "仅接受桌面 2.8.5 配置；完整开户链路待验收。internal/nativeauth/protocol.go"
 	return []NativeCapability{
 		{"account_signup", "新账号注册", "账号", "session", "confirmed", "implemented", "超管操作",
 			"独立开户流程，成功后仍需显式登录。", client},
 		{"account_login", "密码 / 短信登录", "账号", "session", "confirmed", "implemented", "超管操作",
-			"包含人工人机验证、换设备验证和安全码；登录不等于消息连接在线。", client},
+			"包含人工人机验证、换设备验证和安全码；登录不等于消息连接在线。", "配置、登录和会话仅接受桌面 2.8.5，旧配置需更换；真实登录待验收。internal/nativeauth/protocol.go；docs/native-auth.md"},
 		{"session_restore", "会话恢复与换票", "账号", "session", "confirmed", "partial", "系统内部",
-			"密封会话的短时连接重建、同步及ACK已有隔离证据；失效换票、上游故障和全天长稳另行验收。", legacy},
+			"新登录的 Mac 回调凭据仅可在一分钟内交接一次；历史会话不能补领。消息认证结果未知时暂停。", "2.8.5 首连仅合成回归，旧版续期已停用；新版续期未适配。internal/nativeauth/renewal_identity.go；internal/gateway/receiver_connection.go；docs/native-receiver.md"},
 		{"account_settings", "账号资料与隐私设置", "账号", "action", "confirmed", "partial", "超管显式确认",
 			"安全读取本人资料，单项修改昵称及隐私；头像、改密和换绑分别验收。二级安全码设置与实名认证按所有者决定暂缓，入口关闭，不计入本轮验收。", "固定桌面2.8.3设置及安全路由；docs/native-settings.md；docs/platform-native-scope.md"},
 		{"receive_message", "群消息接收", "消息", "read", "confirmed", "partial", "在群且可接收",
@@ -81,7 +81,7 @@ func NativeCatalog() []NativeCapability {
 		{"approve_friend", "好友申请审批", "好友与邀请", "action", "confirmed", "partial", "超管逐项审批或接入专用准入及本人单次确认",
 			"受控同意使用独立原生动作授权；接入向导按服务器10分钟窗口及完整昵称选择唯一待处理申请，密封后本人单次确认。普通接入要求滑块；超管本人演示空间的有效6小时接入测试范围免滑块，仅允许所选自有号池身份，真实私聊及群证明分别核验；测试证明不算客户认领通过。关闭或到期后阻断新提交，未知仅核对原记录，不向助手或热群开放好友审批。", "固定桌面2.8.3 friend-apply-list/handler及applyTime；internal/nativeauth/onboarding_contact.go；internal/control/group_binding_contact_submit.go；internal/control/controlled_onboarding_verification.go；internal/database/migrations/066_controlled_friend_approval.sql；docs/controlled-onboarding.md"},
 		{"onboarding_friend_request", "主动搜索加好友（仅超管受控测试）", "好友与邀请", "action", "confirmed", "partial", "仅超管独立native_debug窗口；精确账号、目标、期限与次数",
-			"客户接入不再提供主动搜索或加好友，旧HTTP入口统一410。仅超管隔离测试复用持久授权窗口与单次出站意图；有效接入测试范围可指定申请账号向接收机器人发送一次申请，父挑战和身份、群证明保持独立。搜索和发送最终重验双方账号、角色、连接、epoch、期限和预算；未知结果只核对原记录。联系人不证明网站身份，不供助手、热群或业务模块调用。WSL搜索仍须独立Android3.7.4认证；真实出站验收未完成。", "固定Android3.7.4搜索及好友申请契约；internal/nativeauth/onboarding_outbound.go；internal/control/onboarding_controlled.go；internal/control/onboarding_controlled_claimant.go；internal/control/group_binding_outbound_submit.go；internal/httpapi/onboarding_controlled.go；internal/database/migrations/064_onboarding_controlled_outbound.sql；internal/database/migrations/070_controlled_onboarding_applicant.sql"},
+			"客户接入不再提供主动搜索或加好友，旧HTTP入口统一410。仅超管隔离测试复用持久授权窗口与单次出站意图；有效接入测试范围可指定申请账号向接收机器人发送一次申请，父挑战和身份、群证明保持独立。搜索和发送最终重验双方账号、角色、连接、epoch、期限和预算；未知结果只核对原记录。联系人不证明网站身份，不供助手、热群或业务模块调用。Android 3.7.5 搜索未适配，旧版认证与搜索已停用。", "internal/nativeauth/protocol.go；internal/gateway/mobile_search.go；internal/nativeauth/onboarding_outbound.go；internal/control/onboarding_controlled.go；internal/control/onboarding_controlled_claimant.go；internal/control/group_binding_outbound_submit.go；internal/httpapi/onboarding_controlled.go；internal/database/migrations/064_onboarding_controlled_outbound.sql；internal/database/migrations/070_controlled_onboarding_applicant.sql"},
 		{"friend_delete", "删除好友（仅超管受控测试）", "好友与邀请", "action", "confirmed", "partial", "仅超管独立native_debug窗口；一账号、一目标、一次预算",
 			"人工账号好友操作，仅从当前完整好友名单选择非本人目标，所选隔离群的当前群主或管理员账号显式确认。复用密封持久操作及最终授权栅栏，删除好友不退群、不拉黑；未知结果只核对原操作。客户接入取消或到期不自动删除；不供助手、热群或业务模块调用，不进入群管底座。本站真实删除及故障恢复待独立验收。", "固定桌面2.8.3 /v1/friend/del-friend uid及空响应；internal/nativeauth/social.go；internal/nativeauth/friend_delete_sodium_test.go；internal/control/friend_delete.go；internal/httpapi/test_tools.go；internal/database/migrations/065_controlled_friend_delete.sql；docs/native-social.md"},
 		{"invite_group", "拉入群组", "好友与邀请", "action", "confirmed", "partial", "群主 / 管理员、好友套餐与受控授权窗口",
