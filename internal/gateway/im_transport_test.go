@@ -17,11 +17,17 @@ import (
 )
 
 func TestIMLoginModesAndCallbackExtension(t *testing.T) {
-	for _, protocol := range []string{nativeauth.DesktopProtocolVersion} {
+	for _, versions := range [][2]string{{"2.8.3", "2.8.3"}, {"2.8.3", "2.8.5"}, {"2.8.5", "2.8.3"}, {"2.8.4", "2.8.4"}, {"2.8.5", "2.8.5"}} {
 		for _, mode := range []int{0, 1, 2} {
-			d := nativeauth.Deployment{ProtocolVersion: protocol, DeviceID: "synthetic-device"}
-			s := nativeauth.Session{ProtocolVersion: protocol, NIMID: "synthetic-peer", NIMToken: "synthetic-token", NIMAuthType: mode}
+			d := nativeauth.Deployment{ProtocolVersion: versions[0], DeviceID: "synthetic-device"}
+			s := nativeauth.Session{ProtocolVersion: versions[1], NIMID: "synthetic-peer", NIMToken: "synthetic-token", NIMAuthType: mode}
 			body, err := imLoginBody(d, s, "synthetic-app", "synthetic-connection")
+			if versions[0] != "2.8.5" || versions[1] != "2.8.5" {
+				if err == nil || len(body) != 0 {
+					t.Fatalf("obsolete deployment or session admitted: %v", versions)
+				}
+				continue
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -97,6 +103,49 @@ func TestIMLoginRejectionPreservesSafeCode(t *testing.T) {
 }
 
 type discoveryRoundTrip func(*http.Request) (*http.Response, error)
+
+func TestIMLostLoginReplyBlocksReplay(t *testing.T) {
+	upgrader := websocket.Upgrader{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _, _ = conn.ReadMessage()
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	_, err := openIM(ctx, websocket.DefaultDialer, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	stage, code := receiverDiagnostic(err)
+	if !errors.Is(err, errIMLoginUnknown) || stage != "im_login" || code != 0 || !receiverBlocked(receiverError(err)) {
+		t.Fatal("unconfirmed IM submission became retryable", err)
+	}
+}
+
+func TestFreshCallbackBoundaries(t *testing.T) {
+	now := time.UnixMilli(100000)
+	saved := savedNativeSession{FirstIMAt: now.UnixMilli(), Session: nativeauth.Session{
+		DesktopPlatform: "macos", NIMAuthType: 2, ProtocolVersion: nativeauth.DesktopProtocolVersion}}
+	if !saved.freshCallback(now) || !saved.freshCallback(now.Add(time.Minute-time.Millisecond)) ||
+		saved.freshCallback(now.Add(time.Minute)) || saved.freshCallback(now.Add(-time.Millisecond)) {
+		t.Fatal("invalid first connection window")
+	}
+	for _, mutate := range []func(*savedNativeSession){
+		func(s *savedNativeSession) { s.FirstIMAt = 0 },
+		func(s *savedNativeSession) { s.Session.NIMAuthType = 0 },
+		func(s *savedNativeSession) { s.Session.NIMAuthType = 1 },
+		func(s *savedNativeSession) { s.Session.DesktopPlatform = "windows" },
+		func(s *savedNativeSession) { s.Session.ProtocolVersion = "2.8.3" },
+	} {
+		other := saved
+		mutate(&other)
+		if other.freshCallback(now) {
+			t.Fatal("unverified first connection")
+		}
+	}
+}
 
 func (f discoveryRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 

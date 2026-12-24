@@ -659,6 +659,8 @@
     ({
       im_kicked: '原生连接被踢下线，请先核对其他客户端',
       im_auth_rejected: '消息协议认证被拒绝，已停止自动重试，请核对上游结果码与协议配置',
+      im_login_unknown: '消息连接结果未知，已暂停自动重试',
+      native_client_profile_unavailable: '新版消息续期暂不可用，未发起续期请求',
       native_push_boundary_unknown: '收到无法核验边界的消息包，已隔离并暂停恢复水位',
       receiver_configuration_unavailable: '接收配置或会话不可用',
       receiver_configuration_invalid: '接收配置与已登录会话不匹配',

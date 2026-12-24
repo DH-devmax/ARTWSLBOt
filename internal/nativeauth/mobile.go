@@ -14,6 +14,13 @@ import (
 // When supplied, counts owns the per-user counter; an allocation error never
 // falls back to the saved session's local count.
 func ResumeMobile(d Deployment, saved Session, ids RequestIDSource, counts ...RequestCountSource) (*Client, error) {
+	if !MobileProfileAvailable {
+		return nil, rejection("native_mobile_profile_unavailable")
+	}
+	return resumeMobile(d, saved, ids, counts...)
+}
+
+func resumeMobile(d Deployment, saved Session, ids RequestIDSource, counts ...RequestCountSource) (*Client, error) {
 	if err := validateDeploymentMode(d, true); err != nil {
 		return nil, err
 	}
@@ -30,7 +37,7 @@ func ResumeMobile(d Deployment, saved Session, ids RequestIDSource, counts ...Re
 	if ids == nil {
 		return nil, rejection("native_request_id_unavailable")
 	}
-	base, err := NewMobileClient(d)
+	base, err := newClient(d, true)
 	if err != nil {
 		return nil, err
 	}

@@ -11,7 +11,7 @@ func Resume(d Deployment, saved Session, ids RequestIDSource) (*Client, error) {
 	if err := validateDeploymentMode(d, false); err != nil {
 		return nil, err
 	}
-	if saved.Origin != d.Origin || saved.ProtocolVersion != d.ProtocolVersion ||
+	if saved.Origin != d.Origin || !DesktopSessionCompatible(d.ProtocolVersion, saved.ProtocolVersion) ||
 		desktopClient(saved.DesktopPlatform) != desktopClient(d.DesktopPlatform) ||
 		!supportedDesktop(saved.DesktopPlatform) ||
 		saved.UID == 0 || saved.UID >= 1<<31 || !validToken(saved.JWT) ||
@@ -36,12 +36,15 @@ func Resume(d Deployment, saved Session, ids RequestIDSource) (*Client, error) {
 func (c *Client) RenewIM(ctx context.Context, saved Session) (Session, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	params, err := desktopRenewalParams(c.config)
-	if err != nil {
-		return Session{}, err
-	}
 	if c.mobile || saved.NIMAuthType != 2 {
 		return Session{}, rejection("native_nim_token_invalid")
+	}
+	if !DesktopSessionCompatible(c.config.ProtocolVersion, saved.ProtocolVersion) {
+		return Session{}, rejection("native_reauth_required")
+	}
+	params, err := c.desktopRenewalParams()
+	if err != nil {
+		return Session{}, err
 	}
 	result, err := c.request(ctx, "/v1/user/get-nim-token", params, nil)
 	if err != nil {

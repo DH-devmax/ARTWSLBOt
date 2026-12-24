@@ -95,7 +95,8 @@ const errors: Record<string, string> = {
   group_binding_customer_not_found: '所选客户不存在或没有有效负责人，请重新选择',
   group_binding_target_forbidden: '客户账号只能接入自己的群组',
   group_binding_context_invalid: '群组接入范围已变化，请重新打开接入窗口',
-  controlled_onboarding_scope_invalid: '请核对机器人、申请人、隔离群和1至360分钟（最长6小时）的有效期',
+  controlled_onboarding_scope_invalid:
+    '请核对机器人、申请人、隔离群和1至360分钟（最长6小时）的有效期',
   controlled_onboarding_selection_unavailable:
     '请确认两端账号均已认证并启用受控测试，且选择了同平台隔离群',
   controlled_onboarding_scope_not_found: '未找到本人当前平台的受控接入范围，请刷新列表',
@@ -170,7 +171,8 @@ const errors: Record<string, string> = {
   group_binding_friend_directory_no_data: '平台未返回好友申请目录数据，未接受任何申请',
   group_binding_friend_directory_missing: '平台响应缺少好友申请列表，未接受任何申请',
   group_binding_friend_directory_count: '平台好友申请列表与分页信息不一致，未接受任何申请',
-  group_binding_friend_directory_recipient: '好友申请目录的接收账号与本次机器人不一致，未接受任何申请',
+  group_binding_friend_directory_recipient:
+    '好友申请目录的接收账号与本次机器人不一致，未接受任何申请',
   group_binding_friend_directory_record: '平台好友申请记录格式暂不兼容，未接受任何申请',
   group_binding_friend_application_changed:
     '好友申请状态已变化，请刷新原进度核对，不要重复发送申请',
@@ -337,8 +339,10 @@ const errors: Record<string, string> = {
   lajiaoliao_token_expired: '辣椒聊原生会话已过期，请核对账号连接',
   lajiaoliao_reauth_required: '辣椒聊要求重新认证，请手动处理',
   lajiaoliao_kicked: '辣椒聊连接被其他设备退出，请核对官方客户端',
-  lajiaoliao_receive_queue_full: '辣椒聊接收队列已满，连接已停止；请联系管理员核对接收状态，部分即时通知可能缺失',
-  lajiaoliao_receive_persistence_failed: '辣椒聊即时推送未能持久保存，连接已停止；请联系管理员检查数据库，不能据此确认认领或消息送达',
+  lajiaoliao_receive_queue_full:
+    '辣椒聊接收队列已满，连接已停止；请联系管理员核对接收状态，部分即时通知可能缺失',
+  lajiaoliao_receive_persistence_failed:
+    '辣椒聊即时推送未能持久保存，连接已停止；请联系管理员检查数据库，不能据此确认认领或消息送达',
   lajiaoliao_profile_shape: '辣椒聊资料响应不完整，未提交修改',
   lajiaoliao_password_invalid: '辣椒聊密码不符合要求，请核对官方客户端的密码规则',
   lajiaoliao_account_not_found: '辣椒聊未找到此账号',
@@ -409,7 +413,8 @@ const errors: Record<string, string> = {
   native_private_text_unavailable: '私聊文本发送尚未接入',
   native_private_target_unavailable: '私信目标证据缺失、过期或与当前账号不符，请刷新会话',
   native_private_target_changed: '私信目标证据已变化，当前操作未提交',
-  native_private_message_invalid: '当前私信目标或消息条件未通过校验，不能提交新消息；请核对当前会话和证明授权',
+  native_private_message_invalid:
+    '当前私信目标或消息条件未通过校验，不能提交新消息；请核对当前会话和证明授权',
   native_sending_context_unavailable: '未取得当前会话的发送条件，不能提交新消息；原发送记录仍保留',
   native_sending_result_unavailable: '暂时无法核对本次操作结果，请保留原记录；不会自动重发',
   native_text_platform_unavailable: '当前平台或账号用途的文本发送尚未接入',
@@ -432,7 +437,8 @@ const errors: Record<string, string> = {
   native_text_evidence_route_invalid: '平台历史消息范围未通过校验，未采信结果或重发消息',
   native_text_evidence_not_found: '没有可核对的发送证据',
   native_text_evidence_conflict: '回显证据冲突，仍需复核，未重发消息',
-  onboarding_controlled_proof_window_invalid: '本次证明授权已过期、关闭或范围已变化；原发送仍可核对，不会自动重发',
+  onboarding_controlled_proof_window_invalid:
+    '本次证明授权已过期、关闭或范围已变化；原发送仍可核对，不会自动重发',
   native_text_transport_unavailable: '受控发送通道尚未就绪',
   invalid_text_message: '消息为空或超出纯文本发送大小限制',
   invalid_operation: '发送请求字段或版本不正确',
@@ -518,7 +524,8 @@ const errors: Record<string, string> = {
   account_limit_reached: '已达到 10 个账号上限',
   native_compatibility_not_verified: '原生协议兼容尚未验收，不能启用或发送操作',
   ai_isolation_not_verified: 'AI 群级隔离尚未验收，不能启用',
-  fresh_native_role_required: '发送账号在本群的角色信息需要重新核验。请刷新该账号的群资料，确认仍为群主或管理员后重试。',
+  fresh_native_role_required:
+    '发送账号在本群的角色信息需要重新核验。请刷新该账号的群资料，确认仍为群主或管理员后重试。',
   fresh_test_account_role_required: '测试账号尚未完成连接及角色核验',
   code_invalid_or_expired: '授权码无效、已使用或已过期',
   active_subscription_required: '租户尚未开通有效套餐',
@@ -584,6 +591,8 @@ Object.assign(errors, {
   native_deployment_missing: '尚未导入原生协议配置',
   native_deployment_invalid: '协议配置格式或密钥不正确',
   native_mobile_configuration_missing: '尚未导入手机搜索协议配置，请先由超管完成配置',
+  native_mobile_profile_unavailable: '新版 Android 手机搜索尚未适配，旧版配置和会话已停用',
+  native_client_profile_unavailable: '新版消息续期暂不可用，已保留原连接记录',
   native_mobile_configuration_invalid:
     '手机搜索协议配置格式、密钥或加密存储无效，请联系平台管理员核对',
   native_mobile_configuration_changed: '手机搜索协议配置已变化，请重新读取配置并重新认证',
@@ -602,8 +611,10 @@ Object.assign(errors, {
   native_check_busy: '正在验证桌面配置，请稍后查看结果',
   native_check_cooldown: '配置验证冷却中，请至少等待 30 秒后重试',
   native_check_stale: '验证期间配置或网站权限已变化，请重新打开配置面板',
-  native_desktop_required: '仅支持桌面端 2.8.3 协议，移动端接入已移除',
-  native_desktop_configuration_required: '移动端接入已移除，请先导入桌面端协议配置',
+  native_desktop_required: '仅可导入旺商聊当前版本的完整桌面配置',
+  native_desktop_import_version: '仅可导入旺商聊当前版本的完整桌面配置',
+  native_desktop_version_only: '仅修改版本号无法升级，请核对新版完整配置。原有连接已保留。',
+  native_desktop_configuration_required: '当前配置版本已停用，请先导入最新版桌面配置',
   native_deployment_unreadable: '协议配置无法解密，请核对服务端主密钥',
   native_crypto_unavailable: '当前服务未使用 libsodium 构建',
   native_auth_account_busy: '此账号的注册或登录正在由另一位超管操作',
@@ -721,8 +732,7 @@ for (const [stage, text] of Object.entries({
   history_record: '平台历史含有空记录、无效消息标识或超限内容',
   history_sequence: '平台返回的历史消息序列重复或不连续'
 }))
-  errors[`lajiaoliao_evidence_${stage}_gap`] =
-    `${text}。原发送结果仍待核对，未重发消息`
+  errors[`lajiaoliao_evidence_${stage}_gap`] = `${text}。原发送结果仍待核对，未重发消息`
 
 export function errorText(code: string) {
   if (code === 'assistant_invalid_tool') return '模型调用了当前不可用的查询工具；本轮未执行变更'

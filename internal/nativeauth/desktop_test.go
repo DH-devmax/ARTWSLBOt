@@ -7,7 +7,7 @@ import (
 )
 
 func TestOnlyDesktopCanBeParsedOrStarted(t *testing.T) {
-	for _, version := range []string{"", "3.7.1", "3.7.3", "3.7.4", "unknown"} {
+	for _, version := range []string{"", "2.8.3", "2.8.4", "2.8.6", "3.7.1", "3.7.3", "3.7.4", "3.7.5", "unknown"} {
 		t.Run(version, func(t *testing.T) {
 			d := syntheticDeployment()
 			d.ProtocolVersion = version

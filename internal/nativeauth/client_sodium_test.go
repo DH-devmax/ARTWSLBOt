@@ -48,6 +48,11 @@ func decodeProto(t *testing.T, b []byte) (map[int]uint64, map[int][]byte) {
 
 func desktopRequest(t *testing.T, r *http.Request, key []byte) (map[int]uint64, []byte, map[string]json.RawMessage) {
 	t.Helper()
+	return desktopRequestForClient(t, r, key, "11")
+}
+
+func desktopRequestForClient(t *testing.T, r *http.Request, key []byte, client string) (map[int]uint64, []byte, map[string]json.RawMessage) {
+	t.Helper()
 	metadata, _ := base64.RawURLEncoding.DecodeString(r.Header.Get("x-request"))
 	signature, _ := base64.RawURLEncoding.DecodeString(r.Header.Get("x-hash"))
 	public, _ := base64.RawURLEncoding.DecodeString(r.Header.Get("x-seed"))
@@ -55,7 +60,7 @@ func desktopRequest(t *testing.T, r *http.Request, key []byte) (map[int]uint64, 
 		t.Error("invalid request signature")
 	}
 	fields, _ := decodeProto(t, metadata)
-	if r.Header.Get("x-device") != "1" || r.Header.Get("x-client") != "11" ||
+	if r.Header.Get("x-device") != "1" || r.Header.Get("x-client") != client ||
 		r.Header.Get("x-version") != "1.1770619133615.0" || fields[1] != xxh3.Hash(public) ||
 		fields[2] != 1 || fields[3] != 1 {
 		t.Error("request did not use the desktop contract")
@@ -70,7 +75,14 @@ func desktopRequest(t *testing.T, r *http.Request, key []byte) (map[int]uint64, 
 	if json.Unmarshal(plain, &params) != nil {
 		t.Error("invalid parameters")
 	}
-	for _, name := range []string{"version", "appVersion", "appHash"} {
+	if r.URL.Path == "/v1/user/login" {
+		if string(params["version"]) != `"2.8.5"` || params["client"] != nil {
+			t.Error("desktop login version missing or unexpected client identity")
+		}
+	} else if params["version"] != nil {
+		t.Error("login version sent outside login")
+	}
+	for _, name := range []string{"appVersion", "appHash"} {
 		if _, exists := params[name]; exists {
 			t.Error("mobile APK identity leaked into desktop authentication")
 		}
@@ -96,7 +108,7 @@ func TestSignedDesktopLogin(t *testing.T) {
 				var data any
 				switch r.URL.Path {
 				case "/v1/user/login":
-					if len(params) != 4 || string(params["account"]) != `"synthetic"` ||
+					if len(params) != 5 || string(params["account"]) != `"synthetic"` ||
 						string(params["passwd"]) != `"not-real"` ||
 						string(params["validateStr"]) != `"synthetic-human"` ||
 						string(params["type"]) != `"LOGIN_TYPE_ACCOUNT_PWD"` {
@@ -189,6 +201,79 @@ func TestSignedDesktopLogin(t *testing.T) {
 	}
 }
 
+func TestDesktopLoginVersionIsRouteBound(t *testing.T) {
+	for _, method := range []string{"LOGIN_TYPE_ACCOUNT_PWD", "LOGIN_TYPE_PHONE_PWD", "LOGIN_TYPE_SMS"} {
+		t.Run(method, func(t *testing.T) {
+			d := syntheticDeployment()
+			d.DesktopPlatform = "macos"
+			d.ServerKey = base64.StdEncoding.EncodeToString(curve25519.Basepoint)
+			value, err := NewClient(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := value.(*Client)
+			defer c.Close()
+			input := map[string]any{"type": method, "validateStr": "synthetic-human"}
+			if method == "LOGIN_TYPE_SMS" {
+				input["phone"] = map[string]any{"countryCode": 86, "nationalNumber": 13800000000}
+				input["key"], input["verificationCode"] = "synthetic", "123456"
+			} else {
+				input["account"], input["passwd"] = "synthetic", "not-real"
+			}
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				_, _, params := desktopRequestForClient(t, r, c.bodyKey, "10")
+				if r.URL.Path != "/v1/user/login" || string(params["type"]) != strconv.Quote(method) || len(params) != len(input)+1 {
+					t.Error("unexpected login request")
+				}
+				io.WriteString(w, `{"code":1200,"msg":"客户端版本过低"}`)
+			}))
+			defer server.Close()
+			c.config.Origin, c.http = server.URL, server.Client()
+			for _, field := range []string{"version", "client", "appVersion", "appHash"} {
+				input[field] = "untrusted"
+				if c.Login(t.Context(), input) == nil {
+					t.Fatal("login accepted untrusted metadata", field)
+				}
+				delete(input, field)
+			}
+			if _, err := c.Request(t.Context(), "/v1/user/login", input); err == nil || calls.Load() != 0 {
+				t.Fatal("raw request submitted a login")
+			}
+			err = c.Login(t.Context(), input)
+			if failure, ok := err.(*Error); !ok || failure.Number != 1200 || calls.Load() != 1 ||
+				input["version"] != nil || c.config.ProtocolVersion != d.ProtocolVersion {
+				t.Fatal("unexpected retry, result or mutation", err)
+			}
+		})
+	}
+}
+
+func TestInvalidDesktopLoginPreservesPendingVerification(t *testing.T) {
+	value, err := NewClient(syntheticDeployment())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := value.(*Client)
+	defer c.Close()
+	c.jwt, c.mac, c.safe = "synthetic-pending", []byte{7, 8}, true
+	c.fields[3], c.fields[4] = 99, 1
+	c.identity = map[string]json.RawMessage{"uid": json.RawMessage("99")}
+	for _, bad := range []map[string]any{
+		{"type": "LOGIN_TYPE_SMS"},
+		{"type": "LOGIN_TYPE_ACCOUNT_PWD", "client": "untrusted"},
+	} {
+		if err := c.Login(t.Context(), bad); err == nil {
+			t.Fatal("accepted invalid desktop parameters")
+		}
+		if !c.safe || c.jwt != "synthetic-pending" || len(c.mac) != 2 || c.mac[0] != 7 ||
+			c.fields[3] != 99 || c.fields[4] != 1 || string(c.identity["uid"]) != "99" {
+			t.Fatal("local validation erased a pending verification")
+		}
+	}
+}
+
 func TestSignedDesktopAnonymousRegistration(t *testing.T) {
 	d := syntheticDeployment()
 	key, _ := decodeKey(d.BodyKey)
@@ -256,14 +341,21 @@ func TestDesktopRejectionIsScopedAndNotRetried(t *testing.T) {
 				json.NewEncoder(w).Encode(map[string]any{"code": test.number, "msg": test.message})
 			}))
 			defer server.Close()
-			value, err := NewClient(syntheticDeployment())
+			d := syntheticDeployment()
+			d.ServerKey = base64.StdEncoding.EncodeToString(curve25519.Basepoint)
+			value, err := NewClient(d)
 			if err != nil {
 				t.Fatal(err)
 			}
 			c := value.(*Client)
 			defer c.Close()
 			c.config.Origin, c.http = server.URL, server.Client()
-			_, err = c.Request(context.Background(), test.route, map[string]any{})
+			if test.route == "/v1/user/login" {
+				err = c.Login(t.Context(), map[string]any{"account": "synthetic", "passwd": "not-real",
+					"validateStr": "synthetic-human", "type": "LOGIN_TYPE_ACCOUNT_PWD"})
+			} else {
+				_, err = c.Request(t.Context(), test.route, map[string]any{})
+			}
 			native, ok := err.(*Error)
 			_, diagnostic := authBusinessRejection(test.route, nil, test.number, test.message)
 			if !ok || native.Code != test.want || native.Number != test.number || !native.Submitted ||
@@ -345,7 +437,9 @@ func TestSMSStructuredRejectionsPreserveBusinessCodeAndNeverRetry(t *testing.T) 
 				_, _ = io.WriteString(w, test.body)
 			}))
 			defer server.Close()
-			value, err := NewClient(syntheticDeployment())
+			d := syntheticDeployment()
+			d.ServerKey = base64.StdEncoding.EncodeToString(curve25519.Basepoint)
+			value, err := NewClient(d)
 			if err != nil {
 				t.Fatal(err)
 			}

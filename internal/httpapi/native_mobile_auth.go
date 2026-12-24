@@ -48,17 +48,27 @@ func (s *Server) loadNativeMobileDeployment(ctx context.Context) (nativeauth.Dep
 }
 
 func (s *Server) nativeMobileDeployment(w http.ResponseWriter, r *http.Request, p Principal) error {
+	if !nativeauth.MobileProfileAvailable {
+		var version int64
+		if err := s.DB.Platform.QueryRow(r.Context(), `SELECT COALESCE((SELECT version FROM native_mobile_deployment WHERE singleton),0)`).Scan(&version); err != nil {
+			return err
+		}
+		send(w, 200, map[string]any{"configured": false, "version": version, "profile_available": false,
+			"crypto_ready": nativewire.Available(), "latest": nativeauth.AndroidReleaseVersion,
+			"blocked_reason": "native_mobile_profile_unavailable"})
+		return nil
+	}
 	d, version, err := s.loadNativeMobileDeployment(r.Context())
 	var api *apiError
 	if errors.As(err, &api) && api.code == "native_mobile_configuration_missing" {
-		send(w, 200, map[string]any{"configured": false, "version": 0,
+		send(w, 200, map[string]any{"configured": false, "version": 0, "profile_available": true,
 			"crypto_ready": nativewire.Available(), "protocol_version": nativeauth.MobileProtocolVersion})
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	send(w, 200, map[string]any{"configured": true, "version": version, "origin": d.Origin,
+	send(w, 200, map[string]any{"configured": true, "version": version, "origin": d.Origin, "profile_available": true,
 		"crypto_ready": nativewire.Available(), "protocol_version": d.ProtocolVersion})
 	return nil
 }
@@ -79,6 +89,9 @@ func mobileUnresolved(ctx context.Context, query interface {
 }
 
 func (s *Server) saveNativeMobileDeployment(w http.ResponseWriter, r *http.Request, p Principal) error {
+	if !nativeauth.MobileProfileAvailable {
+		return fail(409, "native_mobile_profile_unavailable")
+	}
 	var in struct {
 		Version       int64  `json:"version"`
 		Configuration string `json:"configuration"`
@@ -186,7 +199,9 @@ func (s *Server) nativeMobileStatus(w http.ResponseWriter, r *http.Request, p Pr
 		return err
 	}
 	reason := ""
-	if !available {
+	if !nativeauth.MobileProfileAvailable {
+		available, reason = false, "native_mobile_profile_unavailable"
+	} else if !available {
 		reason = "native_mobile_search_required"
 	}
 	send(w, 200, map[string]any{"available": available, "configured": version > 0,
@@ -195,6 +210,9 @@ func (s *Server) nativeMobileStatus(w http.ResponseWriter, r *http.Request, p Pr
 }
 
 func (s *Server) startNativeMobileAuth(w http.ResponseWriter, r *http.Request, p Principal) error {
+	if !nativeauth.MobileProfileAvailable {
+		return fail(409, "native_mobile_profile_unavailable")
+	}
 	s.accountLifecycle.RLock()
 	defer s.accountLifecycle.RUnlock()
 	var in struct {
@@ -313,6 +331,9 @@ func (s *Server) pollNativeMobileAuth(w http.ResponseWriter, r *http.Request, p 
 }
 
 func (s *Server) nativeMobileAuthAction(w http.ResponseWriter, r *http.Request, p Principal) error {
+	if !nativeauth.MobileProfileAvailable {
+		return fail(409, "native_mobile_profile_unavailable")
+	}
 	s.accountLifecycle.RLock()
 	defer s.accountLifecycle.RUnlock()
 	var in nativeauth.Input

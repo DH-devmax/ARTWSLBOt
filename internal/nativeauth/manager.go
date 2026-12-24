@@ -114,6 +114,9 @@ func (m *Manager) ActiveAccount(account string) bool {
 }
 
 func (m *Manager) Start(owner, account string, d Deployment, commit func(context.Context, Session, string) error, sources ...RequestIDSource) (View, error) {
+	if m.mobile && !MobileProfileAvailable {
+		return View{}, rejection("native_mobile_profile_unavailable")
+	}
 	return m.start(owner, account, d, commit, nil, sources...)
 }
 

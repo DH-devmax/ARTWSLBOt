@@ -14,8 +14,8 @@ async (page) => {
     item.limits.accounts !== 10 || item.limits.groups !== 300 || item.limits.native_connections !== 20)) throw new Error('Workspace limits are inconsistent')
   const wsl = await request('/accounts'), chat = await request('/accounts', 'maibot')
   const nativeProfile = await request('/native-deployment')
-  if (nativeProfile.login_adapter !== 'desktop' || nativeProfile.supported_protocol !== '2.8.3' ||
-      (nativeProfile.configured && nativeProfile.protocol_version !== '2.8.3') ||
+  if (nativeProfile.login_adapter !== 'desktop' || nativeProfile.supported_protocol !== '2.8.5' ||
+      (nativeProfile.configured && nativeProfile.protocol_version !== '2.8.5') ||
       (nativeProfile.migration_required && nativeProfile.configured)) {
     throw new Error('Live native deployment exposed a non-desktop authentication adapter')
   }

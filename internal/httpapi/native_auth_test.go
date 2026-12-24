@@ -44,7 +44,8 @@ func (f *isolatedAuth) VerifySecurity(context.Context, string) error { return ni
 func (f *isolatedAuth) SecurityRequired() bool                       { return false }
 func (f *isolatedAuth) Close()                                       {}
 func (f *isolatedAuth) Finish(context.Context) (nativeauth.Session, string, error) {
-	return nativeauth.Session{UID: f.uid, JWT: "synthetic-jwt-not-live", NIMID: "synthetic-peer", NIMToken: "synthetic-im-not-live"}, "synthetic-nickname", nil
+	return nativeauth.Session{UID: f.uid, JWT: "synthetic-jwt-not-live", NIMID: "synthetic-peer",
+		NIMToken: "synthetic-im-not-live", ProtocolVersion: nativeauth.DesktopProtocolVersion}, "synthetic-nickname", nil
 }
 
 func TestPostgresNativeAuth(t *testing.T) {

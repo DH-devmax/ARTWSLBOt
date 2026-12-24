@@ -77,7 +77,7 @@ func TestGroupBindingPostgresTransferHidesReceivedHistory(t *testing.T) {
 			if platform == "wsl" {
 				key := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{29}, 32))
 				deployment := nativeauth.Deployment{Origin: "https://ifeng-api01.hfjtqy.com",
-					ProtocolVersion: "2.8.3", DesktopPlatform: "macos", Metadata: make([]uint64, 14),
+					ProtocolVersion: nativeauth.DesktopProtocolVersion, DesktopPlatform: "macos", Metadata: make([]uint64, 14),
 					SigningSeed: key, BodyKey: key, ServerKey: key, CaptchaID: "synthetic",
 					DeviceID: "synthetic-transfer-history"}
 				raw, _ := json.Marshal(deployment)

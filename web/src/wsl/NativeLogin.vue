@@ -47,9 +47,11 @@
       v-else-if="!deployment.configured"
       :title="
         mobileSearch
-          ? '尚未导入手机搜索协议配置'
+          ? deployment.blocked_reason
+            ? errorText(deployment.blocked_reason)
+            : '尚未导入手机搜索协议配置'
           : deployment.migration_required
-            ? '移动端接入已移除，请先导入桌面端协议配置'
+            ? errorText('native_desktop_configuration_required')
             : '尚未导入桌面端协议配置'
       "
       type="warning"
@@ -59,6 +61,13 @@
     <ElAlert
       v-else-if="!deployment.crypto_ready"
       title="当前服务未使用 libsodium 构建，不能提交原生登录"
+      type="warning"
+      :closable="false"
+      class="flow-alert"
+    />
+    <ElAlert
+      v-else-if="!mobileSearch && deployment.renewal_available === false"
+      title="新版 macOS 暂不支持消息续期。登录后首次连接凭据仅可使用一次，60 秒内有效。"
       type="warning"
       :closable="false"
       class="flow-alert"
@@ -461,6 +470,10 @@
         api<Row[]>('/accounts')
       ])
       if (current !== generation) return false
+      if (mobileSearch.value && config.profile_available !== true) {
+        config.configured = false
+        config.blocked_reason = 'native_mobile_profile_unavailable'
+      }
       deployment.value = config
       const originalScope = scope()
       if (!accountID) {

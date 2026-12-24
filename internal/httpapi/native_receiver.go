@@ -133,6 +133,9 @@ func (s *Server) setReceiver(w http.ResponseWriter, r *http.Request, p Principal
 		if !configured {
 			return fail(409, "native_im_profile_missing")
 		}
+		if err = s.Receiver.CheckWSLReceiverVersion(r.Context(), tx, r.PathValue("id")); err != nil {
+			return nativeFailure(err)
+		}
 	}
 	var revision int64
 	err = tx.QueryRow(r.Context(), `SELECT revision FROM account_receivers WHERE account_id=$1 FOR UPDATE`, r.PathValue("id")).Scan(&revision)

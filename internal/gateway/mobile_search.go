@@ -15,6 +15,9 @@ func (m *ReceiverManager) openMobileOnboarding(ctx context.Context, scope Onboar
 	if !scope.valid() || scope.Platform != "wsl" || m.MobileIDs == nil {
 		return nil, SettingSnapshot{}, &nativeauth.Error{Code: "native_mobile_search_required"}
 	}
+	if !nativeauth.MobileProfileAvailable {
+		return nil, SettingSnapshot{}, &nativeauth.Error{Code: "native_mobile_profile_unavailable"}
+	}
 	// Reuse the normal sealed desktop identity validation; this client never
 	// performs a request and never becomes the mobile session.
 	desktop, _, base, err := m.openSettingsClient(ctx, scope.AccountID, defaultSettingsClient)

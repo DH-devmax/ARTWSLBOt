@@ -71,7 +71,7 @@ async (page) => {
       ai_groups: 0, pending_claims: 0, limits: { accounts: 10, groups: 300, ai_groups: 300 }, native_ready: false, ai_ready: false }
     else if (path === '/native-deployment') {
       deployments.push(workspace)
-      data = { configured: true, crypto_ready: true, login_adapter: 'desktop', supported_protocol: '2.8.3' }
+      data = { configured: true, crypto_ready: true, login_adapter: 'desktop', supported_protocol: '2.8.5' }
     }
     else if (path === '/user-center') data = !tenant ? { platform_admin: true } : { subscription: {
       name: '辣椒套餐', expires_at: '2027-01-01T00:00:00Z', active: !expired, group_limit: 30,

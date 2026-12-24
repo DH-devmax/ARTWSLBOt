@@ -16,7 +16,7 @@ async (page) => {
   ].map(account => ({ ...account, purpose: 'management', auth_state: 'authenticated', version: 4,
     connection_enabled: false, runtime_state: 'disconnected' }))
   const deployment = { configured: false, version: 0, origin: 'https://synthetic.example.invalid',
-    protocol_version: 'synthetic-mobile', crypto_ready: true }
+    protocol_version: 'synthetic-mobile', crypto_ready: true, profile_available: false }
   const statuses = new Map(accounts.map(account => [account.id, {
     available: false, configured: false, version: 0,
     blocked_reason: 'native_mobile_configuration_missing'
@@ -137,7 +137,7 @@ async (page) => {
     })) }
     else if (path === '/accounts') data = accounts.filter(account => account.workspace === workspace)
     else if (path === '/native-deployment') data = {
-      configured: true, version: 7, crypto_ready: true, login_adapter: 'desktop', supported_protocol: '2.8.3'
+      configured: true, version: 7, crypto_ready: true, login_adapter: 'desktop', supported_protocol: '2.8.5'
     }
     else if (/^\/accounts\/[^/]+\/dashboard$/.test(path)) {
       const account = accounts.find(account => account.id === path.split('/')[2] && account.workspace === workspace)
@@ -266,6 +266,13 @@ async (page) => {
     const [account, other, chili] = accounts
     await navigate(account)
     check(reads.length === 0, 'Account dashboard eagerly fetched mobile configuration')
+    await open(account)
+    await setup().getByText('新版 Android 手机搜索尚未适配，旧版配置和会话已停用', { exact: true }).waitFor()
+    check(!await configFile().count() && !await save().count() &&
+      !await setup().getByRole('button', { name: '打开手机搜索登录', exact: true }).count() &&
+      !imports.length && !starts.length && !submissions.length, 'Disabled profile exposed a write or login')
+    await closeSetup()
+    deployment.profile_available = true
     await open(account)
     await setup().getByText('尚未导入手机搜索协议配置，请先由超管完成配置', { exact: true }).waitFor()
     check(await setup().getByRole('button', { name: '打开手机搜索登录', exact: true }).isDisabled() &&

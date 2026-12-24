@@ -119,7 +119,7 @@ func TestMobileResponseFailureDiagnosticsDoNotRetry(t *testing.T) {
 	t.Cleanup(m.Close)
 	fake := &fakeClient{loginErr: mobileLoginFailure("login_account_mismatch")}
 	m.Factory = func(Deployment) (AuthClient, error) { return fake, nil }
-	view, err := m.Start("owner", "account", syntheticMobileDeployment(),
+	view, err := m.startFixture("owner", "account", syntheticMobileDeployment(),
 		func(context.Context, Session, string) error {
 			t.Error("unverified mobile response reached persistence")
 			return nil

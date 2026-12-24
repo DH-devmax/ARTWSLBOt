@@ -41,10 +41,21 @@ func ParseDeployment(data []byte) (Deployment, error) {
 }
 
 func ParseMobileDeployment(data []byte) (Deployment, error) {
+	if !MobileProfileAvailable {
+		return Deployment{}, rejection("native_mobile_profile_unavailable")
+	}
 	return parseDeployment(data, true)
 }
 
 func parseDeployment(data []byte, mobile bool) (Deployment, error) {
+	d, err := decodeDeployment(data, mobile)
+	if err != nil {
+		return Deployment{}, err
+	}
+	return validateDeployment(d, mobile)
+}
+
+func decodeDeployment(data []byte, mobile bool) (Deployment, error) {
 	var d Deployment
 	if len(data) == 0 || len(data) > 60000 {
 		return d, errors.New("native_deployment_invalid")
@@ -67,7 +78,7 @@ func parseDeployment(data []byte, mobile bool) (Deployment, error) {
 			}
 		}
 	}
-	return validateDeployment(d, mobile)
+	return d, nil
 }
 
 func validateDeploymentMode(d Deployment, mobile bool) error {
@@ -93,6 +104,10 @@ func validateDeployment(d Deployment, mobile bool) (Deployment, error) {
 	if err := validateDeploymentMode(d, mobile); err != nil {
 		return Deployment{}, err
 	}
+	return normalizeDeployment(d)
+}
+
+func normalizeDeployment(d Deployment) (Deployment, error) {
 	u, err := url.Parse(d.Origin)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
 		u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") ||

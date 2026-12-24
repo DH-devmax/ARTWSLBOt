@@ -30,7 +30,7 @@ func exerciseConversationMedia(t *testing.T, s *Server, admin, tenant testClient
 		t.Fatal(err)
 	}
 	secret := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{29}, 32))
-	d := nativeauth.Deployment{Origin: "https://ifeng-api01.hfjtqy.com", ProtocolVersion: "2.8.3", DesktopPlatform: "macos",
+	d := nativeauth.Deployment{Origin: "https://ifeng-api01.hfjtqy.com", ProtocolVersion: nativeauth.DesktopProtocolVersion, DesktopPlatform: "macos",
 		Metadata: make([]uint64, 14), SigningSeed: secret, BodyKey: secret, ServerKey: secret,
 		CaptchaID: "synthetic", DeviceID: "synthetic-media-device"}
 	raw, _ := json.Marshal(d)

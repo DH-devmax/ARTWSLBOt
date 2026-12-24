@@ -54,7 +54,7 @@ func (f *isolatedSignup) Request(ctx context.Context, route string, in map[strin
 func (f *isolatedSignup) Finish(context.Context) (nativeauth.Session, string, error) {
 	id, _ := json.Marshal(f.accountID.Load())
 	return nativeauth.Session{UID: 789, JWT: "synthetic-jwt", NIMID: "synthetic-peer",
-		NIMToken: "synthetic-im", AccountID: string(id)}, "synthetic", nil
+		NIMToken: "synthetic-im", AccountID: string(id), ProtocolVersion: nativeauth.DesktopProtocolVersion}, "synthetic", nil
 }
 
 func TestPostgresNativeSignup(t *testing.T) {

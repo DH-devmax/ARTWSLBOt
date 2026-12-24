@@ -2324,7 +2324,7 @@
     navigate('members')
   }
   async function openNativeLogin(row: Row | null) {
-    if (nativePreparing.value) return
+    if (!isAdmin.value || nativePreparing.value) return
     connectionsOpen.value = false
     const workspace = session.workspace,
       owner = session.user?.id,
@@ -2347,6 +2347,18 @@
         )
         if (!current()) return
         if (receiver.enabled) {
+          if (row.platform !== 'lajiaoliao') {
+            const config = await request<Row>(
+              '/native-deployment',
+              'GET',
+              undefined,
+              undefined,
+              workspace
+            )
+            if (!current()) return
+            if (!config.configured || config.migration_required || !config.crypto_ready)
+              throw new Error('当前桌面配置不可用，已保留原连接。请先核对协议配置。')
+          }
           await request(
             `/accounts/${row.id}/receiver`,
             'PUT',
