@@ -24,7 +24,6 @@ import base64
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
