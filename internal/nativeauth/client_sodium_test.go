@@ -77,8 +77,12 @@ func desktopRequestForClient(t *testing.T, r *http.Request, key []byte, client s
 	}
 	if r.URL.Path == "/v1/user/login" {
 		var identity desktopRenewalClient
+		expectedProfile := syntheticRenewalProfile()
+		if client == "10" {
+			expectedProfile = syntheticMacRenewalProfile()
+		}
 		if string(params["version"]) != `"2.8.5"` || json.Unmarshal(params["client"], &identity) != nil ||
-			identity != syntheticRenewalProfile() {
+			identity != expectedProfile {
 			t.Error("desktop login version or client identity mismatch")
 		}
 	} else if params["version"] != nil {
