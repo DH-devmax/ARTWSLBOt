@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { assetPath, browserCaseSeconds, browserContracts, cancelledReport, childEvidence, createRunCancellation, failureDetails, isolatePage, progressReport, validateCases } from './browser-contract.mjs'
+import { assetPath, browserCaseSeconds, browserContracts, cancelledReport, childEvidence, createRunCancellation, failureDetails, isolatePage, progressReport, serveSyntheticRoute, syntheticRouter, validateCases } from './browser-contract.mjs'
 
 const sha = 'a'.repeat(40)
 test('long multi-scenario fixtures have exact bounded budgets without changing other cases', () => {
@@ -31,6 +31,52 @@ test('assets never resolve an API, foreign origin or traversal', () => {
   assert.equal(assetPath('/tmp/assets', 'http://127.0.0.1:5173/api/v1/me'), null)
   assert.equal(assetPath('/tmp/assets', 'http://127.0.0.1:5173/%2e%2e%2fsecret'), null)
   assert.equal(assetPath('/tmp/assets', 'http://127.0.0.1:5173/'), '/tmp/assets/index.html')
+})
+test('only a missing asset returns 404; a failed fulfill never sends a second response', async () => {
+  const replies = []
+  const route = {
+    request: () => ({ url: () => 'http://127.0.0.1:5173/app.js' }),
+    fulfill: async response => {
+      replies.push(response.status || 200)
+      if (!response.status) throw Error('transport failed')
+    }
+  }
+  await serveSyntheticRoute(route, '/tmp', async () => { throw Object.assign(Error(), { code: 'ENOENT' }) })
+  await assert.rejects(serveSyntheticRoute(route, '/tmp', async () => Buffer.from('fixture')), /transport failed/)
+  assert.deepEqual(replies, [404, 200])
+})
+test('router denies unmocked traffic and reports errors before teardown', async () => {
+  const errors = [], replies = []
+  const router = syntheticRouter('/tmp', error => errors.push(error.message))
+  await router.handle({
+    request: () => ({ url: () => 'https://example.com/' }),
+    abort: code => replies.push(code)
+  })
+  await router.handle({
+    request: () => ({ url: () => 'http://127.0.0.1:5173/api/v1/me' }),
+    fulfill: async response => {
+      replies.push(response.status)
+      throw Error('route.fulfill: Route is already handled!')
+    }
+  })
+  assert.deepEqual(replies, ['blockedbyclient', 401])
+  assert.deepEqual(errors, ['route.fulfill: Route is already handled!'])
+})
+test('router drains a closing API response, still reporting unrelated late failures', async () => {
+  const errors = [], rejectPending = []
+  const router = syntheticRouter('/tmp', error => errors.push(error.message))
+  const route = {
+    request: () => ({ url: () => 'http://127.0.0.1:5173/api/v1/me' }),
+    fulfill: () => new Promise((resolve, reject) => rejectPending.push(reject))
+  }
+  const first = router.handle(route)
+  const second = router.handle(route)
+  await router.close({ close: async () => {
+    rejectPending[0](Error('route.fulfill: Route is already handled!'))
+    rejectPending[1](Error('unexpected late error'))
+  } })
+  assert.deepEqual(errors, ['unexpected late error'])
+  await Promise.all([first, second])
 })
 test('missing, duplicated, stale and skipped browser checks cannot pass', () => {
   assert.throws(() => validateCases(['x'], [], sha))
