@@ -47,7 +47,7 @@ func reviewedRenewal(platform string) (desktopRenewalClient, bool) {
 }
 
 func (profile desktopRenewalClient) available() bool {
-	return profile == windows285Client || profile == macos285Client
+	return profile.Version == DesktopProtocolVersion && (profile == windows285Client || profile == macos285Client)
 }
 
 // DesktopRenewalAvailable reports whether the platform has a verified profile.
