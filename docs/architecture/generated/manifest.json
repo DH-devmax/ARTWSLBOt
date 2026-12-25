@@ -721,7 +721,7 @@
     "internal/nativeauth/rejection.go": "904a75c06209fd08d77864916129e21e8c5de4323d022c03aaf94eaff4a205f5",
     "internal/nativeauth/rejection_test.go": "4d5eba77abae74e4920e3e91526f554194b53f00b92e2398409c52435e59fe15",
     "internal/nativeauth/renewal_identity.go": "aa8df3cdff2070418bd1dfe3657c58231a055dc3c4b3e2e3e9df391926ea3865",
-    "internal/nativeauth/renewal_identity_test.go": "80491d9fb9214037baab5eba236f0ff60b25fbeb86781ad37d13b8f21c7b9335",
+    "internal/nativeauth/renewal_identity_test.go": "9c33b116e695297025e74a5c1b6051139cb6957b8bf90b292eeade48a18399e0",
     "internal/nativeauth/resume.go": "be2758b836d0ecbebebb36039b3cf75cc19f8b4700f0bb4dec2d8ca0afa7543c",
     "internal/nativeauth/resume_sodium_test.go": "9edf88676f43c5b228eddf8869973d2b1eb9ea08b6ff7e070efde0db9815841d",
     "internal/nativeauth/settings.go": "3da32a2d4d488cd854aa8b57985f2a2b048b7ad1826e5a62c4768bf9e5c21071",

@@ -59,13 +59,10 @@ func TestDesktopRenewalRequiresCurrentProfile(t *testing.T) {
 			if err != nil || next["client"].(desktopRenewalClient) != test.profile {
 				t.Fatal("one request mutated the pinned profile for another request")
 			}
-			other := test.profile
-			if test.platform == "windows" {
-				other = syntheticMacRenewalProfile()
-			} else {
-				other = syntheticRenewalProfile()
+			c.renewal = syntheticMacRenewalProfile()
+			if test.platform == "macos" {
+				c.renewal = syntheticRenewalProfile()
 			}
-			c.renewal = other
 			if _, err := c.desktopRenewalParams(); err == nil {
 				t.Fatal("cross-platform profile accepted")
 			}
