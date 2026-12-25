@@ -5,7 +5,7 @@ import vm from 'node:vm'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { execFileSync, spawn } from 'node:child_process'
-import { assetPath, browserCaseSeconds, browserContracts, cancelledReport, childEvidence, createRunCancellation, failureDetails, isolatePage, progressReport, validateCases } from './browser-contract.mjs'
+import { browserCaseSeconds, browserContracts, cancelledReport, childEvidence, createRunCancellation, failureDetails, isolatePage, progressReport, syntheticRouter, validateCases } from './browser-contract.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 process.chdir(root)
@@ -131,7 +131,8 @@ async function pageCheck(name) {
   try {
     assertRunning()
     context = await browser.newContext({ serviceWorkers: 'block' })
-    closeContext = cancellation.track('context', () => context.close())
+    const router = syntheticRouter(assets, error => fixtureErrors.push(error))
+    closeContext = cancellation.track('context', () => router.close(context))
     assertRunning()
     page = await context.newPage()
     assertRunning()
@@ -139,25 +140,7 @@ async function pageCheck(name) {
     page.setDefaultTimeout(8000)
     page.on('pageerror', error => errors.push(error))
     // Context routing also denies popups and pages created by a fixture.
-    await context.route('**/*', async route => {
-      const url = new URL(route.request().url())
-      if (url.origin !== 'http://127.0.0.1:5173') return route.abort('blockedbyclient')
-      if (url.pathname.startsWith('/api/')) return route.fulfill({
-        status: 401, json: { code: 1, msg: 'synthetic_unmocked_api' }
-      })
-      let target
-      try { target = assetPath(assets, url.href) } catch {}
-      if (!target) return route.abort('blockedbyclient')
-      try {
-        await route.fulfill({
-          body: await fs.readFile(target),
-          contentType: {
-            '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html',
-            '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2'
-          }[path.extname(target)] || 'application/octet-stream'
-        })
-      } catch { await route.fulfill({ status: 404, body: 'missing_asset' }) }
-    })
+    await context.route('**/*', router.handle)
     assertRunning()
     const task = (async () => {
       await page.goto('http://127.0.0.1:5173')
@@ -177,6 +160,10 @@ async function pageCheck(name) {
       timer = setTimeout(() => reject(Error(`Synthetic case exceeded ${seconds} seconds`)), seconds * 1000)
     }), cancellation.whenCancelled.then(() => { throw Error('Synthetic run cancelled') })])
     assertRunning()
+    await closeContext()
+    if (fixtureErrors.length) throw fixtureErrors[0]
+    if (errors.length) throw errors[0]
+    assertRunning()
     return { status: 'passed', code: 'ok' }
   } catch (error) {
     const result = { status: 'failed',
@@ -184,7 +171,7 @@ async function pageCheck(name) {
         : errors.length ? 'browser_runtime_error' : 'assertion_or_timeout',
       failure: failureDetails(fixtureErrors[0] || errors[0] || error, name) }
     // Screenshots contain synthetic fixtures only; no traces, HTML or cookies.
-    if (page && !cancellation.reason) {
+    if (page && !page.isClosed() && !cancellation.reason) {
       await page.screenshot({ path: `output/playwright/${path.basename(name)}-failure.png`, fullPage: true }).catch(() => {})
     }
     return result

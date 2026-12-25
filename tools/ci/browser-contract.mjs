@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 
 const pageTimeouts = Object.freeze({
@@ -26,6 +27,53 @@ export function assetPath(root, rawURL) {
   const target = path.resolve(root, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname))
   if (!target.startsWith(path.resolve(root) + path.sep)) return null
   return target
+}
+
+export async function serveSyntheticRoute(route, root, read = readFile) {
+  const url = new URL(route.request().url())
+  if (url.origin !== 'http://127.0.0.1:5173') return route.abort('blockedbyclient')
+  if (url.pathname.startsWith('/api/')) return route.fulfill({
+    status: 401, json: { code: 1, msg: 'synthetic_unmocked_api' }
+  })
+  let target
+  try { target = assetPath(root, url.href) } catch {}
+  if (!target) return route.abort('blockedbyclient')
+  let body
+  try {
+    body = await read(target)
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+    return route.fulfill({ status: 404, body: 'missing_asset' })
+  }
+  // A rejected fulfill is not an asset miss. Never reply to a route twice.
+  return route.fulfill({
+    body,
+    contentType: {
+      '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html',
+      '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2'
+    }[path.extname(target)] || 'application/octet-stream'
+  })
+}
+
+export function syntheticRouter(root, onError) {
+  let closing = false
+  const pending = new Set()
+  return {
+    handle(route) {
+      const task = serveSyntheticRoute(route, root).catch(error => {
+        if (closing && /Route is already handled!|Target page, context or browser has been closed/.test(error.message)) return
+        onError(error)
+      }).finally(() => pending.delete(task))
+      pending.add(task)
+      return task
+    },
+    async close(context) {
+      // Keep the deny handler installed until all pages (including popups) close.
+      closing = true
+      await context.close()
+      await Promise.all(pending)
+    }
+  }
 }
 
 export function validateCases(expected, actual, sha) {
