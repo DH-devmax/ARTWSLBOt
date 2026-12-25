@@ -658,7 +658,7 @@
     "internal/nativeauth/check.go": "25c631423ae1317565ad926bc9bd03cd0ed8f1539d8bb5ea19c6c0edfa598066",
     "internal/nativeauth/check_sodium_test.go": "2d503eb9d783ceca0052e09a9ec745b209c0355b27fd5f395e32ad85152d4daf",
     "internal/nativeauth/client.go": "8bd5915dbfa2a79a5d0c317c752b276ce1b69237232af4efd3c287dda21951d0",
-    "internal/nativeauth/client_sodium_test.go": "ad9de16a919e84029515c1171e12efb3ccc34bef11b53854bc700b01b23adae9",
+    "internal/nativeauth/client_sodium_test.go": "e581a58fe3dc6a33be81eb53b2a34f69d7656703c0952ce23f89c2b9ed7ee07b",
     "internal/nativeauth/config.go": "b277767a57b33f8ef5bbe9fea752183a34612cb9b0dd3c7b01c1127330f220e8",
     "internal/nativeauth/desktop_import.go": "ddc07062c45756761d3d84b12ece6aeb005e59940bfff68f50ff21a86d11d065",
     "internal/nativeauth/desktop_import_test.go": "08161af80c5c9d6a3451f4ecd30e367508cd7503393d822e11f7997764f3c8e3",
