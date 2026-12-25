@@ -9,6 +9,7 @@
     "tools/test_container_smoke_monitor.py",
     "tools/test_native_client_config.py",
     "tools/test_native_mobile_search_config.py",
+    "tools/wsl_from_zero/test_extract_deployment.py",
     "tools/architecture/test_architecture.py",
     "tools/architecture/test_baseline.py",
     "tools/architecture/test_flows.py",

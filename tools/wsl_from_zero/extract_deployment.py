@@ -1,156 +1,96 @@
-#!/usr/bin/env python3
-"""Extract and decrypt the Wangshangliao deployment from ARTWSLBOt.
-
-ARTWSLBOt stores the deployment only in PostgreSQL:
-    table  native_deployment (singleton=true)
-    column sealed   bytea
-    encryption      AES-256-GCM, nonce(12) || ciphertext+tag, AAD = "native-deployment:v1"
-    key             MASTER_KEY from ARTWSLBOt .env (base64 of 32 bytes)
-
-Usage:
-    python extract_artwsl_deployment.py --project /path/to/ARTWSLBOt
-    python extract_artwsl_deployment.py --project . --out deployment.json
-    python extract_artwsl_deployment.py --sealed-b64 "$(docker compose exec -T postgres \
-        psql -U wsl_owner -d wsl -Atc \"SELECT encode(sealed,'base64') FROM native_deployment WHERE singleton\")"
-
-The script never prints secrets unless --print-secrets is given. The output JSON
-is written with mode 0600 and can be consumed by the Wangshangliao runner.
-"""
-
-from __future__ import annotations
+"""Inspect a deployment revision or back up its sealed envelope without opening it."""
 
 import argparse
 import base64
 import json
 import os
-import subprocess
 from pathlib import Path
-
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
-SCOPE = b"native-deployment:v1"
-SUMMARY_FIELDS = (
-    "origin",
-    "protocol_version",
-    "desktop_platform",
-    "device_id",
-    "captcha_id",
-    "app_key",
-)
+import subprocess
 
 
-def parse_env_file(path: Path) -> dict[str, str]:
-    values: dict[str, str] = {}
-    if not path.is_file():
-        return values
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
-        values[key.strip()] = value
-    return values
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        # Obsolete options may include secrets. Do not repeat their values.
+        self.exit(2, "Invalid arguments; use --help for supported options.\n")
 
 
-def read_sealed_from_postgres(project: Path, compose_file: str | None) -> bytes:
+def read_deployment(project, compose_file, backup):
     command = ["docker", "compose"]
     if compose_file:
         command += ["-f", compose_file]
+    fields = "'revision', version, 'sealed_bytes', octet_length(sealed)"
+    if backup:
+        fields += ", 'sealed_b64', replace(encode(sealed, 'base64'), E'\\n', '')"
     command += [
-        "exec", "-T", "postgres", "psql", "-U", "wsl_owner", "-d", "wsl", "-Atc",
-        "SELECT encode(sealed,'base64') FROM native_deployment WHERE singleton",
+        "exec", "-T", "-e", "PGOPTIONS=-c default_transaction_read_only=on",
+        "postgres", "psql", "-X", "-qAtw", "-v", "ON_ERROR_STOP=1",
+        "-U", "wsl_owner", "-d", "wsl", "-c",
+        f"SELECT json_build_object({fields}) FROM native_deployment WHERE singleton",
     ]
     try:
-        result = subprocess.run(command, cwd=project, capture_output=True, text=True, timeout=60)
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise SystemExit(f"failed to run docker compose: {exc}") from None
-    if result.returncode != 0:
-        raise SystemExit(
-            "docker compose psql failed. Is the stack running in this project directory?\n"
-            + result.stderr.strip()[:1000]
-        )
-    text = "".join(result.stdout.split())
-    if not text:
-        raise SystemExit("native_deployment table is empty (no configuration imported)")
+        result = subprocess.run(command, cwd=project, capture_output=True, check=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        raise SystemExit("Cannot read deployment; check the Compose project and PostgreSQL.") from None
+    if not result.stdout.strip():
+        raise SystemExit("No deployment has been imported.")
+    return result.stdout
+
+
+def validate(raw, backup):
     try:
-        return base64.b64decode(text, validate=True)
-    except Exception:
-        raise SystemExit("psql did not return valid base64") from None
+        record = json.loads(raw)
+        fields = {"revision", "sealed_bytes"}
+        if backup:
+            fields.add("sealed_b64")
+        if not isinstance(record, dict) or set(record) != fields:
+            raise ValueError
+        revision, size = record["revision"], record["sealed_bytes"]
+        if type(revision) is not int or revision < 1 or type(size) is not int or size <= 12 + 16:
+            raise ValueError
+        if backup and len(base64.b64decode(record["sealed_b64"], validate=True)) != size:
+            raise ValueError
+    except (ValueError, TypeError, RecursionError):
+        raise SystemExit("Malformed deployment record or truncated envelope.") from None
+    return record
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--project", type=Path, default=Path("."), help="ARTWSLBOt project directory containing .env / compose.yaml")
-    parser.add_argument("--env-file", type=Path, help="explicit .env path (default: <project>/.env)")
-    parser.add_argument("--master-key", help="base64 MASTER_KEY (default: from env / .env)")
-    parser.add_argument("--sealed-b64", help="base64 of native_deployment.sealed (skips docker/psql)")
-    parser.add_argument("--sealed-file", type=Path, help="file containing base64 or raw sealed bytes")
-    parser.add_argument("--compose-file", help="explicit compose file name for docker compose")
-    parser.add_argument("--out", type=Path, default=Path("deployment.json"))
-    parser.add_argument("--print-secrets", action="store_true", help="print full decrypted deployment to stdout")
-    args = parser.parse_args()
-
-    project = args.project.resolve()
-    env_file = args.env_file or (project / ".env")
-    env_values = parse_env_file(env_file)
-
-    master_key_text = args.master_key or os.environ.get("MASTER_KEY") or env_values.get("MASTER_KEY", "")
-    master_key_text = master_key_text.strip()
-    if not master_key_text:
-        raise SystemExit(f"MASTER_KEY not found in environment or {env_file}")
+def write_backup(path, record):
+    # Create with private permissions from the start; never follow an existing link.
     try:
-        master_key = base64.b64decode(master_key_text, validate=True)
-    except Exception:
-        raise SystemExit("MASTER_KEY is not valid base64") from None
-    if len(master_key) != 32:
-        raise SystemExit(f"MASTER_KEY must decode to 32 bytes, got {len(master_key)}")
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        raise SystemExit("Destination already exists; choose a new file.") from None
+    except OSError:
+        raise SystemExit("Cannot create private backup; check the destination directory.") from None
+    try:
+        with os.fdopen(fd, "w", encoding="ascii") as stream:
+            json.dump(record, stream)
+            stream.write("\n")
+    except OSError:
+        raise SystemExit("Backup write failed; discard the incomplete file.") from None
 
-    if args.sealed_b64:
+
+def main(argv=None):
+    parser = Parser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--project", type=Path, default=Path("."), help="trusted Compose project root")
+    parser.add_argument("--compose-file", help="Compose file relative to the project root")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--out", type=Path, help="new POSIX backup file ending in .sealed.json")
+    mode.add_argument("--sealed-file", type=Path, help="check an existing backup offline (structure only)")
+    args = parser.parse_args(argv)
+    if args.out and (os.name != "posix" or not args.out.name.endswith(".sealed.json")):
+        parser.error("invalid backup destination")
+    if args.sealed_file:
         try:
-            sealed = base64.b64decode("".join(args.sealed_b64.split()), validate=True)
-        except Exception:
-            raise SystemExit("--sealed-b64 is not valid base64") from None
-    elif args.sealed_file:
-        raw = args.sealed_file.read_bytes()
-        try:
-            sealed = base64.b64decode(b"".join(raw.split()), validate=True)
-        except Exception:
-            sealed = raw
+            raw = args.sealed_file.read_bytes()
+        except OSError:
+            raise SystemExit("Cannot read the backup file.") from None
     else:
-        sealed = read_sealed_from_postgres(project, args.compose_file)
-
-    if len(sealed) < 12 + 16:
-        raise SystemExit(f"sealed value is too short ({len(sealed)} bytes)")
-    try:
-        plain = AESGCM(master_key).decrypt(sealed[:12], sealed[12:], SCOPE)
-    except Exception:
-        raise SystemExit("AES-GCM decrypt failed: wrong MASTER_KEY or not a native-deployment:v1 vault value") from None
-    try:
-        deployment = json.loads(plain)
-    except Exception:
-        raise SystemExit("decrypted deployment is not valid JSON") from None
-    if not isinstance(deployment, dict):
-        raise SystemExit("decrypted deployment is not a JSON object")
-
-    summary = {name: deployment.get(name) for name in SUMMARY_FIELDS}
-    summary["headers"] = sorted((deployment.get("headers") or {}).keys())
-    summary["metadata_length"] = len(deployment.get("metadata") or [])
-    summary["keys_present"] = {
-        name: bool(deployment.get(name))
-        for name in ("signing_seed", "body_key", "message_key", "server_key")
-    }
-    print(json.dumps(summary, ensure_ascii=False, indent=2))
-    if args.print_secrets:
-        print(json.dumps(deployment, ensure_ascii=False, indent=2))
-
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(deployment, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
-    if os.name != "nt":
-        os.chmod(args.out, 0o600)
-    print(f"\nwrote {args.out.resolve()} (mode 0600 on POSIX)")
+        raw = read_deployment(args.project, args.compose_file, bool(args.out))
+    record = validate(raw, bool(args.out or args.sealed_file))
+    if args.out:
+        write_backup(args.out, record)
+    print(json.dumps({key: record[key] for key in ("revision", "sealed_bytes")}))
     return 0
 
 
