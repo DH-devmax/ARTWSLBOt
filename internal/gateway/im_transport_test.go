@@ -132,11 +132,18 @@ func TestFreshCallbackBoundaries(t *testing.T) {
 		saved.freshCallback(now.Add(time.Minute)) || saved.freshCallback(now.Add(-time.Millisecond)) {
 		t.Fatal("invalid first connection window")
 	}
+	for _, platform := range []string{"", "windows", "macos"} {
+		other := saved
+		other.Session.DesktopPlatform = platform
+		if !other.freshCallback(now) {
+			t.Fatal("verified desktop platform first connection rejected", platform)
+		}
+	}
 	for _, mutate := range []func(*savedNativeSession){
 		func(s *savedNativeSession) { s.FirstIMAt = 0 },
 		func(s *savedNativeSession) { s.Session.NIMAuthType = 0 },
 		func(s *savedNativeSession) { s.Session.NIMAuthType = 1 },
-		func(s *savedNativeSession) { s.Session.DesktopPlatform = "windows" },
+		func(s *savedNativeSession) { s.Session.DesktopPlatform = "android" },
 		func(s *savedNativeSession) { s.Session.ProtocolVersion = "2.8.3" },
 	} {
 		other := saved

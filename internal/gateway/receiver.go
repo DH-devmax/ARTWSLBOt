@@ -466,7 +466,7 @@ func (m *ReceiverManager) CheckWSLReceiverVersion(ctx context.Context, tx pgx.Tx
 		!nativeauth.DesktopSessionCompatible(d.ProtocolVersion, saved.Session.ProtocolVersion) {
 		return &nativeauth.Error{Code: "native_reauth_required"}
 	}
-	if saved.Session.NIMAuthType != 0 && !saved.freshCallback(time.Now()) && !nativeauth.DesktopRenewalAvailable() {
+	if saved.Session.NIMAuthType != 0 && !saved.freshCallback(time.Now()) && !nativeauth.DesktopRenewalAvailable(d.DesktopPlatform) {
 		return &nativeauth.Error{Code: "native_client_profile_unavailable"}
 	}
 	return nil
@@ -476,8 +476,9 @@ func (m *ReceiverManager) CheckWSLReceiverVersion(ctx context.Context, tx pgx.Tx
 func (s savedNativeSession) freshCallback(now time.Time) bool {
 	age := now.Sub(time.UnixMilli(s.FirstIMAt))
 	return s.FirstIMAt > 0 && age >= 0 && age < time.Minute &&
-		s.Session.DesktopPlatform == "macos" && s.Session.NIMAuthType == 2 &&
-		s.Session.ProtocolVersion == nativeauth.DesktopProtocolVersion
+		s.Session.NIMAuthType == 2 &&
+		s.Session.ProtocolVersion == nativeauth.DesktopProtocolVersion &&
+		nativeauth.DesktopRenewalAvailable(s.Session.DesktopPlatform)
 }
 
 // Consume the marker before dialing. Only the current lease owner with the

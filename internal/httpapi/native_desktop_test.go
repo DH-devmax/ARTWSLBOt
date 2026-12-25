@@ -47,8 +47,8 @@ func TestPostgresDesktopImportBaseline(t *testing.T) {
 		if json.Unmarshal(raw, &state) != nil || state.Protocol != protocol || state.Target != "2.8.5" || state.Migration != migration || state.Version != rev || state.Configured != (rev > 0 && !migration) || bytes.Contains(raw, []byte("signing_seed")) {
 			t.Fatal("incorrect desktop deployment status")
 		}
-		if state.Renewal != "" || state.Configured && (state.RenewalAvailable == nil || *state.RenewalAvailable) {
-			t.Fatal("obsolete renewal advertised as active")
+		if state.Renewal != "" || state.Configured && (state.RenewalAvailable == nil || !*state.RenewalAvailable) {
+			t.Fatal("current verified renewal profile not advertised")
 		}
 	}
 	status("", false, 0)

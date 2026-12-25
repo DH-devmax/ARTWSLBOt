@@ -102,8 +102,8 @@ func (s *Server) nativeDeployment(w http.ResponseWriter, r *http.Request, p Prin
 		status["origin"], status["protocol_version"] = d.Origin, d.ProtocolVersion
 		status["auth_diagnostic_version"] = nativeauth.AuthDiagnosticVersion
 		status["device"] = nativeauth.DescribeDevice(d)
-		if d.DesktopPlatform == "macos" {
-			status["renewal_available"] = nativeauth.DesktopRenewalAvailable()
+		if d.ProtocolVersion == nativeauth.DesktopProtocolVersion {
+			status["renewal_available"] = nativeauth.DesktopRenewalAvailable(d.DesktopPlatform)
 		}
 	}
 	send(w, 200, status)
@@ -244,7 +244,8 @@ func (s *Server) startNativeAuth(w http.ResponseWriter, r *http.Request, p Princ
 		// Never infer an unused ticket from the account's last authentication date.
 		var firstIM int64
 		if session.NIMAuthType == 2 && session.ProtocolVersion == nativeauth.DesktopProtocolVersion &&
-			session.DesktopPlatform == "macos" && d.DesktopPlatform == "macos" {
+			session.DesktopPlatform == d.DesktopPlatform &&
+			nativeauth.DesktopRenewalAvailable(session.DesktopPlatform) {
 			firstIM = time.Now().UnixMilli()
 		}
 		// Recheck the site session, account and deployment at the only credential commit boundary.

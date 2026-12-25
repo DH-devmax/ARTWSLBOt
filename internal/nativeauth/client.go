@@ -157,7 +157,7 @@ func newClient(d Deployment, mobile bool) (AuthClient, error) {
 	if mobile {
 		c.fields[1] = 3
 	} else {
-		c.renewal = reviewedRenewal()
+		c.renewal, _ = reviewedRenewal(d.DesktopPlatform)
 	}
 	return c, nil
 }
@@ -520,7 +520,7 @@ func (c *Client) request(ctx context.Context, route string, params map[string]an
 
 // Only the login envelope carries this version. In particular, neither
 // callers nor the release feed can supply a client identity or attestation.
-func desktopLoginParams(in map[string]any) (map[string]any, error) {
+func (c *Client) desktopLoginParams(in map[string]any) (map[string]any, error) {
 	for _, name := range []string{"version", "appVersion", "appHash", "client"} {
 		if _, exists := in[name]; exists {
 			return nil, rejection("native_desktop_required")
@@ -537,7 +537,11 @@ func desktopLoginParams(in map[string]any) (map[string]any, error) {
 	if len(in) != len(required) {
 		return nil, rejection("native_invalid_input")
 	}
-	out := make(map[string]any, len(required)+1)
+	profile, ok := reviewedDesktopClient(c.config.DesktopPlatform)
+	if !ok || !profile.available() {
+		return nil, rejection("native_client_profile_unavailable")
+	}
+	out := make(map[string]any, len(required)+2)
 	for _, field := range required {
 		if in[field] == nil {
 			return nil, rejection("native_invalid_input")
@@ -545,6 +549,7 @@ func desktopLoginParams(in map[string]any) (map[string]any, error) {
 		out[field] = in[field]
 	}
 	out["version"] = DesktopLoginVersion
+	out["client"] = profile
 	return out, nil
 }
 
@@ -563,7 +568,7 @@ func (c *Client) Login(ctx context.Context, params map[string]any) error {
 		params, err = mobileLoginParams(params)
 		kind = 3
 	} else {
-		params, err = desktopLoginParams(params)
+		params, err = c.desktopLoginParams(params)
 	}
 	// Only an in-progress verification may survive a malformed desktop login.
 	// A resumed identity must be invalidated even when no request is sent.
@@ -762,8 +767,13 @@ func (c *Client) Finish(ctx context.Context) (Session, string, error) {
 	if nimID == "" || len(nimID) > 128 || strings.IndexFunc(nimID, unicode.IsSpace) >= 0 {
 		return session, "", rejection("native_login_identity")
 	}
+	profile, ok := reviewedDesktopClient(c.config.DesktopPlatform)
+	if !ok {
+		return session, "", rejection("native_client_profile_unavailable")
+	}
 	result, err := c.request(ctx, "/v1/user/get-nim-token", map[string]any{
-		"nimDeviceId": c.config.DeviceID, "uid": c.fields[3], "loginToken": c.jwt}, nil)
+		"nimDeviceId": c.config.DeviceID, "uid": c.fields[3], "loginToken": c.jwt,
+		"client": profile}, nil)
 	if err != nil {
 		return session, "", err
 	}

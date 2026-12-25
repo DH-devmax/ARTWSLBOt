@@ -6,57 +6,91 @@ import (
 )
 
 func syntheticRenewalProfile() desktopRenewalClient {
-	return desktopRenewalClient{Kind: "CLIENT_KIND_DESKTOP_MAC_ARM64", Version: DesktopProtocolVersion,
-		V1: "synthetic-one", V2: "synthetic-two"}
+	profile, _ := reviewedDesktopClient("windows")
+	return profile
+}
+
+func syntheticMacRenewalProfile() desktopRenewalClient {
+	profile, _ := reviewedDesktopClient("macos")
+	return profile
 }
 
 func TestDesktopRenewalRequiresCurrentProfile(t *testing.T) {
-	d := Deployment{ProtocolVersion: DesktopProtocolVersion, DesktopPlatform: "macos",
-		DeviceID: "synthetic-existing-device",
-		Headers:  map[string]string{"client": "untrusted", "x-client": "11", "x-version": "fake"}}
-	c := &Client{config: d}
-	if _, err := c.desktopRenewalParams(); err == nil {
-		t.Fatal("missing profile was inferred from the deployment")
+	for _, test := range []struct {
+		platform string
+		profile  desktopRenewalClient
+	}{
+		{"windows", syntheticRenewalProfile()},
+		{"macos", syntheticMacRenewalProfile()},
+	} {
+		t.Run(test.platform, func(t *testing.T) {
+			d := Deployment{ProtocolVersion: DesktopProtocolVersion, DesktopPlatform: test.platform,
+				DeviceID: "synthetic-existing-device",
+				Headers:  map[string]string{"client": "untrusted", "x-client": "11", "x-version": "fake"}}
+			c := &Client{config: d}
+			if _, err := c.desktopRenewalParams(); err == nil {
+				t.Fatal("missing profile was inferred from the deployment")
+			}
+			c.renewal = test.profile
+			c.renewal.Version = "2.8.4"
+			if _, err := c.desktopRenewalParams(); err == nil {
+				t.Fatal("obsolete renewal profile accepted")
+			}
+			c.renewal = test.profile
+			first, err := c.desktopRenewalParams()
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(first)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var body struct {
+				Device string               `json:"nimDeviceId"`
+				Client desktopRenewalClient `json:"client"`
+			}
+			if json.Unmarshal(raw, &body) != nil || body.Device != d.DeviceID ||
+				body.Client != test.profile ||
+				len(first) != 4 || first["uid"] != uint64(0) || first["loginToken"] != "" {
+				t.Fatal("renewal did not serialize the verified complete artifact tuple")
+			}
+			first["client"] = desktopRenewalClient{Kind: "CLIENT_KIND_DESKTOP_WIN"}
+			next, err := c.desktopRenewalParams()
+			if err != nil || next["client"].(desktopRenewalClient) != test.profile {
+				t.Fatal("one request mutated the pinned profile for another request")
+			}
+			c.renewal = syntheticMacRenewalProfile()
+			if test.platform == "macos" {
+				c.renewal = syntheticRenewalProfile()
+			}
+			if _, err := c.desktopRenewalParams(); err == nil {
+				t.Fatal("cross-platform profile accepted")
+			}
+		})
 	}
-	c.renewal = syntheticRenewalProfile()
-	c.renewal.Version = "2.8.4"
-	if _, err := c.desktopRenewalParams(); err == nil {
-		t.Fatal("obsolete renewal profile accepted")
-	}
-	c.renewal = syntheticRenewalProfile()
-	first, err := c.desktopRenewalParams()
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := json.Marshal(first)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var body struct {
-		Device string               `json:"nimDeviceId"`
-		Client desktopRenewalClient `json:"client"`
-	}
-	if json.Unmarshal(raw, &body) != nil || body.Device != d.DeviceID ||
-		body.Client != syntheticRenewalProfile() ||
-		len(first) != 2 || first["uid"] != nil || first["loginToken"] != nil {
-		t.Fatal("renewal did not serialize the verified complete artifact tuple")
-	}
-	first["client"] = desktopRenewalClient{Kind: "CLIENT_KIND_DESKTOP_WIN"}
-	next, err := c.desktopRenewalParams()
-	if err != nil || next["client"].(desktopRenewalClient).Kind != "CLIENT_KIND_DESKTOP_MAC_ARM64" {
-		t.Fatal("one request mutated the pinned profile for another request")
-	}
-	for _, platform := range []string{"", "windows", "android", "MACOS", "unknown"} {
-		c.config.DesktopPlatform = platform
+	for _, platform := range []string{"android", "MACOS", "unknown"} {
+		c := &Client{config: Deployment{ProtocolVersion: DesktopProtocolVersion, DesktopPlatform: platform, DeviceID: "x"}, renewal: syntheticRenewalProfile()}
 		if _, err := c.desktopRenewalParams(); err == nil {
-			t.Fatal("unverified platform acquired the ARM64 artifact identity", platform)
+			t.Fatal("unverified platform acquired the desktop profile", platform)
 		}
 	}
-	c.config.DesktopPlatform = "macos"
 	for _, version := range []string{"", "2.8.3", "2.8.4", MobileProtocolVersion, "unknown"} {
-		c.config.ProtocolVersion = version
+		c := &Client{config: Deployment{ProtocolVersion: version, DesktopPlatform: "windows", DeviceID: "x"}, renewal: syntheticRenewalProfile()}
 		if _, err := c.desktopRenewalParams(); err == nil {
 			t.Fatal("an unreviewed saved codec acquired renewal compatibility", version)
+		}
+	}
+}
+
+func TestDesktopRenewalAvailabilityIsPlatformSpecific(t *testing.T) {
+	for _, platform := range []string{"", "windows", "macos"} {
+		if !DesktopRenewalAvailable(platform) {
+			t.Fatal("verified desktop platform reported unavailable", platform)
+		}
+	}
+	for _, platform := range []string{"android", "ios", "MACOS", "unknown"} {
+		if DesktopRenewalAvailable(platform) {
+			t.Fatal("unverified platform reported available", platform)
 		}
 	}
 }

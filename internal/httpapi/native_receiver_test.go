@@ -74,28 +74,26 @@ func TestPostgresReceiverControl(t *testing.T) {
             observed_at=now() WHERE account_id=$1`, id); err != nil {
 		t.Fatal(err)
 	}
-	for _, version := range []string{"2.8.3", "2.8.5"} {
-		sealed := setSession(version, 2)
-		status, _, code := admin.request("PUT", path, map[string]any{"enabled": true, "revision": 3})
-		if version == "2.8.3" && (status != 400 || code != "native_reauth_required") ||
-			version == "2.8.5" && (status != 409 || code != "native_client_profile_unavailable") {
-			t.Fatal("unexpected reconnect result", status, code)
-		}
-		if err = db.Platform.QueryRow(ctx, `SELECT r.enabled AND r.revision=3 AND r.snapshot->>'upstream_code'='1200'
-			AND r.observed_at IS NOT NULL AND a.credential_sealed=$2 FROM account_receivers r JOIN accounts a ON a.id=r.account_id
-			WHERE a.id=$1`, id, sealed).Scan(&preserved); err != nil || !preserved {
-			t.Fatal("rejected reconnect erased original evidence", err)
-		}
+	sealedOld := setSession("2.8.3", 2)
+	status, _, code := admin.request("PUT", path, map[string]any{"enabled": true, "revision": 3})
+	if status != 400 || code != "native_reauth_required" {
+		t.Fatal("unexpected obsolete-session reconnect result", status, code)
 	}
-	current := setSession("2.8.5", 0)
-	// A deliberate reconnect rearms only reception, using the saved session.
+	if err = db.Platform.QueryRow(ctx, `SELECT r.enabled AND r.revision=3 AND r.snapshot->>'upstream_code'='1200'
+		AND r.observed_at IS NOT NULL AND a.credential_sealed=$2 FROM account_receivers r JOIN accounts a ON a.id=r.account_id
+		WHERE a.id=$1`, id, sealedOld).Scan(&preserved); err != nil || !preserved {
+		t.Fatal("rejected obsolete reconnect erased original evidence", err)
+	}
+	sealedCurrent := setSession("2.8.5", 2)
+	// A deliberate reconnect with the verified profile rearms reception and
+	// clears the terminal snapshot; the saved session is left unchanged.
 	expect(t, admin, "PUT", path, map[string]any{"enabled": true, "revision": 2}, 409)
 	expect(t, admin, "PUT", path, map[string]any{"enabled": true, "revision": 3}, 200)
 	if err = db.Platform.QueryRow(ctx, `SELECT r.enabled AND r.revision=4 AND r.snapshot='{}'::jsonb
         AND r.observed_at IS NULL AND a.credential_sealed=$2 AND NOT a.connection_enabled AND a.epoch=1
         FROM account_receivers r JOIN accounts a ON a.id=r.account_id
-        WHERE a.id=$1`, id, current).Scan(&preserved); err != nil || !preserved {
-		t.Fatal("explicit reconnect retained a terminal block or changed session/action state")
+        WHERE a.id=$1`, id, sealedCurrent).Scan(&preserved); err != nil || !preserved {
+		t.Fatal("verified reconnect retained a terminal block or changed session/action state")
 	}
 	expect(t, admin, "POST", "/users", map[string]string{"username": "receiver-tenant", "password": password, "tenant_name": "receiver-tenant"}, 201)
 	jar, _ = cookiejar.New(nil)
