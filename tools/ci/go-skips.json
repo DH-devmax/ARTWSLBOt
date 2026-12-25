@@ -3433,7 +3433,7 @@
       "test": "TestPostgresMobileRequestCountsPersistAndFence"
     },
     {
-      "fingerprint": "db3997539d375e0ed381a3dcb4076fabf15cdd9314895bb3b3e933c8eaf101e6",
+      "fingerprint": "7f1198dca5edd9996f0aec4cfce1b884de5a81ed027a1887cc403eec0d1c9881",
       "package": "wangshangliao/internal/gateway",
       "performance": false,
       "profile": "unit",
@@ -6897,7 +6897,7 @@
       "test": "TestPostgresControlledTestBinding/wsl"
     },
     {
-      "fingerprint": "87b7d87601b5836b9eba4124790e333708d3594729b2508abef89c757c1f81b3",
+      "fingerprint": "d6fd2bc7d9112c42f11e091487a7beba4a0f26932db6adba548865ab7a60e743",
       "package": "wangshangliao/internal/httpapi",
       "performance": false,
       "profile": "unit",
@@ -7457,7 +7457,7 @@
       "test": "TestPostgresRecallReadScopesAndRetainsOriginal"
     },
     {
-      "fingerprint": "0921caab7a658c6d936ea2442fb51e9600aa92caa197e1af504d63e8040fa508",
+      "fingerprint": "d0c9937b01239940f784ae0b0b90d72150b7333c6699fb8e299f2ec07b2b55b3",
       "package": "wangshangliao/internal/httpapi",
       "performance": false,
       "profile": "unit",
