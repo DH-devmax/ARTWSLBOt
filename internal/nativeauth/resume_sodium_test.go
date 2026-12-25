@@ -201,7 +201,6 @@ func TestRenewIMRejectsUnverifiedProfilesBeforeSubmission(t *testing.T) {
 		name, platform, code string
 		mode                 int
 	}{
-		{"macos", "macos", "native_client_profile_unavailable", 2},
 		{"static", "windows", "native_nim_token_invalid", 0},
 		{"dynamic", "windows", "native_nim_token_invalid", 1},
 	} {
@@ -258,5 +257,57 @@ func TestRenewIMCancellationBeforeSubmission(t *testing.T) {
 	cancel()
 	if _, err := c.RenewIM(ctx, saved); err == nil {
 		t.Fatal("cancelled renewal succeeded")
+	}
+}
+
+func TestRenewIMMacOSProfile(t *testing.T) {
+	d := syntheticDeployment()
+	d.DesktopPlatform = "macos"
+	saved := callbackSession(t, d)
+	c, err := Resume(d, saved, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	profile, ok := reviewedDesktopClient("macos")
+	if !ok || profile.Kind != "CLIENT_KIND_DESKTOP_MAC_ARM64" || profile.Version != DesktopProtocolVersion ||
+		profile.V1 == "" || profile.V2 == "" {
+		t.Fatal("macOS 2.8.5 profile missing")
+	}
+	key, _ := decodeKey(d.BodyKey)
+	defer clear(key)
+	var calls atomic.Int32
+	c.http = &http.Client{Transport: renewalRoundTrip(func(r *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		if r.Method != http.MethodPost || r.URL.String() != d.Origin+"/v1/user/get-nim-token" ||
+			r.Header.Get("x-client") != "10" || r.Header.Get("x-device") != "1" ||
+			r.Header.Get("x-version") != "1.1770619133615.0" {
+			t.Error("macOS renewal headers differ from the verified profile")
+		}
+		metadata, _ := base64.RawURLEncoding.DecodeString(r.Header.Get("x-request"))
+		fields, _ := decodeProto(t, metadata)
+		body, _ := io.ReadAll(r.Body)
+		plain, openErr := nativewire.OpenBusiness(key,
+			nativewire.BindingDigest(fields[6], fields[8], fields[1], nativewire.DefaultProtocolVersion), body, nativewire.Limit)
+		if openErr != nil {
+			t.Error("invalid macOS renewal body")
+		}
+		var params map[string]json.RawMessage
+		decodeErr := json.Unmarshal(plain, &params)
+		clear(plain)
+		var identity desktopRenewalClient
+		identityErr := json.Unmarshal(params["client"], &identity)
+		if decodeErr != nil || identityErr != nil || identity != profile || len(params) != 4 ||
+			string(params["nimDeviceId"]) != `"synthetic-device"` || string(params["uid"]) != "123" ||
+			string(params["loginToken"]) != `"synthetic-saved-jwt"` {
+			t.Error("macOS renewal body lost the verified profile or login binding")
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header),
+			Body: io.NopCloser(bytes.NewBufferString(`{"code":0,"data":{"nimToken":"synthetic-mac-im","kind":"NIM_LOGIN_KIND_CALLBACK"}}`))}, nil
+	})}
+	renewed, err := c.RenewIM(context.Background(), saved)
+	if err != nil || calls.Load() != 1 || renewed.NIMToken != "synthetic-mac-im" || renewed.NIMAuthType != 2 ||
+		renewed.DesktopPlatform != "macos" {
+		t.Fatal("macOS verified profile renewal failed", err)
 	}
 }

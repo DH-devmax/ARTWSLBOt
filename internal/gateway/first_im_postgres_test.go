@@ -116,9 +116,9 @@ func TestPostgresFirstIMCallbackClaim(t *testing.T) {
 	if m.saveConnectionSession(ctx, spec, base, saved) == nil {
 		t.Fatal("second reader reused a consumed ticket")
 	}
-	if _, again, _, _, err := m.renewConnectionSession(ctx, w); receiverError(err) != "native_client_profile_unavailable" ||
-		!receiverBlocked(receiverError(err)) || renewals.Load() != 0 || again.Session.NIMToken != "" {
-		t.Fatal("reconnect reused the first ticket or attempted obsolete renewal", err)
+	if _, again, _, _, err := m.renewConnectionSession(ctx, w); err == nil ||
+		renewals.Load() != 1 || again.Session.NIMToken != "" {
+		t.Fatal("reconnect did not attempt verified renewal after consuming the first ticket", err)
 	}
 	saved.Session.NIMToken = "synthetic-next-login"
 	if _, err = db.Exec(ctx, `UPDATE accounts SET credential_sealed=$2 WHERE id=$1`, spec.ID, seal("native-session:"+spec.ID, saved)); err != nil {

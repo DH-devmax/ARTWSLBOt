@@ -548,3 +548,51 @@ func TestUnverifiableNativeReplyIsNotSuccess(t *testing.T) {
 		})
 	}
 }
+
+func TestDesktopLoginCarriesVerifiedProfileForBothPlatforms(t *testing.T) {
+	for _, test := range []struct {
+		platform, header string
+		profile          desktopRenewalClient
+	}{
+		{"windows", "12", syntheticRenewalProfile()},
+		{"macos", "10", syntheticMacRenewalProfile()},
+	} {
+		for _, method := range []string{"LOGIN_TYPE_PHONE_PWD", "LOGIN_TYPE_SMS"} {
+			t.Run(test.platform+"/"+method, func(t *testing.T) {
+				d := syntheticDeployment()
+				d.DesktopPlatform = test.platform
+				d.ServerKey = base64.StdEncoding.EncodeToString(curve25519.Basepoint)
+				value, err := NewClient(d)
+				if err != nil {
+					t.Fatal(err)
+				}
+				c := value.(*Client)
+				defer c.Close()
+				input := map[string]any{"type": method, "validateStr": "synthetic-human"}
+				if method == "LOGIN_TYPE_SMS" {
+					input["phone"] = map[string]any{"countryCode": 86, "nationalNumber": 13800000000}
+					input["key"], input["verificationCode"] = "synthetic", "123456"
+				} else {
+					input["account"], input["passwd"] = "synthetic", "not-real"
+				}
+				var calls atomic.Int32
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					calls.Add(1)
+					_, _, params := desktopRequestForClient(t, r, c.bodyKey, test.header)
+					var identity desktopRenewalClient
+					if r.URL.Path != "/v1/user/login" || json.Unmarshal(params["client"], &identity) != nil ||
+						identity != test.profile || string(params["version"]) != `"2.8.5"` {
+						t.Error("desktop login did not carry the verified platform profile")
+					}
+					io.WriteString(w, `{"code":1200,"msg":"synthetic-client-check"}`)
+				}))
+				defer server.Close()
+				c.config.Origin, c.http = server.URL, server.Client()
+				err = c.Login(t.Context(), input)
+				if failure, ok := err.(*Error); !ok || failure.Number != 1200 || calls.Load() != 1 {
+					t.Fatal("unexpected desktop login result", err)
+				}
+			})
+		}
+	}
+}
