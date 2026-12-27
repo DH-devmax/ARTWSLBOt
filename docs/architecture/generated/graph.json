@@ -3021,7 +3021,7 @@
       "evidence": [
         {
           "function": "ackChunk",
-          "line": 377,
+          "line": 449,
           "path": "internal/gateway/receiver_connection.go",
           "symbol": "t.write"
         }
@@ -3187,13 +3187,13 @@
       "evidence": [
         {
           "function": "persistFrames",
-          "line": 307,
+          "line": 379,
           "path": "internal/gateway/receiver_connection.go",
           "symbol": "tx.Commit"
         },
         {
           "function": "persistFrames",
-          "line": 344,
+          "line": 416,
           "path": "internal/gateway/receiver_connection.go",
           "symbol": "m.ackChunk"
         }
@@ -3207,13 +3207,13 @@
       "evidence": [
         {
           "function": "persistFrames",
-          "line": 307,
+          "line": 379,
           "path": "internal/gateway/receiver_connection.go",
           "symbol": "tx.Commit"
         },
         {
           "function": "persistFrames",
-          "line": 311,
+          "line": 383,
           "path": "internal/gateway/receiver_connection.go",
           "symbol": "m.WakeDecoder"
         }
@@ -3255,19 +3255,19 @@
       "evidence": [
         {
           "function": "persistFrames",
-          "line": 278,
+          "line": 350,
           "path": "internal/gateway/receiver_connection.go",
           "symbol": "m.insertEvent"
         },
         {
           "function": "persistFrames",
-          "line": 292,
+          "line": 364,
           "path": "internal/gateway/receiver_connection.go",
           "symbol": "m.insertEvent"
         },
         {
           "function": "persistFrames",
-          "line": 307,
+          "line": 379,
           "path": "internal/gateway/receiver_connection.go",
           "symbol": "tx.Commit"
         }
@@ -3295,13 +3295,13 @@
       "evidence": [
         {
           "function": "persistFrames",
-          "line": 278,
+          "line": 350,
           "path": "internal/gateway/receiver_connection.go",
           "symbol": "m.insertEvent"
         },
         {
           "function": "persistFrames",
-          "line": 292,
+          "line": 364,
           "path": "internal/gateway/receiver_connection.go",
           "symbol": "m.insertEvent"
         }
@@ -3315,7 +3315,7 @@
       "evidence": [
         {
           "function": "consume",
-          "line": 203,
+          "line": 275,
           "path": "internal/gateway/receiver_connection.go",
           "symbol": "m.persistFrames"
         }
@@ -4416,7 +4416,7 @@
     {
       "evidence": [
         {
-          "line": 509,
+          "line": 527,
           "path": "web/src/wsl/AccountDashboard.vue",
           "symbol": "@element-plus/icons-vue"
         }
@@ -4431,7 +4431,7 @@
     {
       "evidence": [
         {
-          "line": 499,
+          "line": 517,
           "path": "web/src/wsl/AccountDashboard.vue",
           "symbol": "vue"
         }
@@ -4446,7 +4446,7 @@
     {
       "evidence": [
         {
-          "line": 510,
+          "line": 528,
           "path": "web/src/wsl/AccountDashboard.vue",
           "symbol": "../components/core/charts/art-bar-chart/index.vue"
         }
@@ -4461,7 +4461,7 @@
     {
       "evidence": [
         {
-          "line": 516,
+          "line": 534,
           "path": "web/src/wsl/AccountDashboard.vue",
           "symbol": "./MobileSearchAccess.vue"
         }
@@ -4476,7 +4476,7 @@
     {
       "evidence": [
         {
-          "line": 514,
+          "line": 532,
           "path": "web/src/wsl/AccountDashboard.vue",
           "symbol": "./NativeSettings.vue"
         }
@@ -4491,7 +4491,7 @@
     {
       "evidence": [
         {
-          "line": 515,
+          "line": 533,
           "path": "web/src/wsl/AccountDashboard.vue",
           "symbol": "./OnboardingFriendGate.vue"
         }
@@ -4506,7 +4506,7 @@
     {
       "evidence": [
         {
-          "line": 513,
+          "line": 531,
           "path": "web/src/wsl/AccountDashboard.vue",
           "symbol": "./accountIdentity"
         }
@@ -4521,7 +4521,7 @@
     {
       "evidence": [
         {
-          "line": 512,
+          "line": 530,
           "path": "web/src/wsl/AccountDashboard.vue",
           "symbol": "./accountLive"
         }
@@ -4536,7 +4536,7 @@
     {
       "evidence": [
         {
-          "line": 511,
+          "line": 529,
           "path": "web/src/wsl/AccountDashboard.vue",
           "symbol": "./api"
         }
@@ -6521,7 +6521,7 @@
     {
       "evidence": [
         {
-          "line": 489,
+          "line": 499,
           "path": "web/src/wsl/MessageCenter.vue",
           "symbol": "@element-plus/icons-vue"
         }
@@ -6536,7 +6536,7 @@
     {
       "evidence": [
         {
-          "line": 478,
+          "line": 488,
           "path": "web/src/wsl/MessageCenter.vue",
           "symbol": "element-plus"
         }
@@ -6551,7 +6551,7 @@
     {
       "evidence": [
         {
-          "line": 477,
+          "line": 487,
           "path": "web/src/wsl/MessageCenter.vue",
           "symbol": "vue"
         }
@@ -6566,7 +6566,7 @@
     {
       "evidence": [
         {
-          "line": 499,
+          "line": 509,
           "path": "web/src/wsl/MessageCenter.vue",
           "symbol": "./ChiliMessage.vue"
         }
@@ -6581,7 +6581,7 @@
     {
       "evidence": [
         {
-          "line": 494,
+          "line": 504,
           "path": "web/src/wsl/MessageCenter.vue",
           "symbol": "./MessageComposer.vue"
         }
@@ -6596,7 +6596,7 @@
     {
       "evidence": [
         {
-          "line": 497,
+          "line": 507,
           "path": "web/src/wsl/MessageCenter.vue",
           "symbol": "./MessageContact.vue"
         }
@@ -6611,7 +6611,7 @@
     {
       "evidence": [
         {
-          "line": 496,
+          "line": 506,
           "path": "web/src/wsl/MessageCenter.vue",
           "symbol": "./MessageForward.vue"
         }
@@ -6626,7 +6626,7 @@
     {
       "evidence": [
         {
-          "line": 495,
+          "line": 505,
           "path": "web/src/wsl/MessageCenter.vue",
           "symbol": "./MessageImage.vue"
         }
@@ -6641,7 +6641,7 @@
     {
       "evidence": [
         {
-          "line": 498,
+          "line": 508,
           "path": "web/src/wsl/MessageCenter.vue",
           "symbol": "./MessageVideo.vue"
         }
@@ -6656,7 +6656,7 @@
     {
       "evidence": [
         {
-          "line": 493,
+          "line": 503,
           "path": "web/src/wsl/MessageCenter.vue",
           "symbol": "./NativeMembers.vue"
         }
@@ -6671,7 +6671,7 @@
     {
       "evidence": [
         {
-          "line": 500,
+          "line": 510,
           "path": "web/src/wsl/MessageCenter.vue",
           "symbol": "./NativeRecalls.vue"
         }
@@ -6686,7 +6686,7 @@
     {
       "evidence": [
         {
-          "line": 492,
+          "line": 502,
           "path": "web/src/wsl/MessageCenter.vue",
           "symbol": "./accountLive"
         }
@@ -6701,7 +6701,7 @@
     {
       "evidence": [
         {
-          "line": 490,
+          "line": 500,
           "path": "web/src/wsl/MessageCenter.vue",
           "symbol": "./api"
         }
@@ -6716,7 +6716,7 @@
     {
       "evidence": [
         {
-          "line": 502,
+          "line": 512,
           "path": "web/src/wsl/MessageCenter.vue",
           "symbol": "./messageQuote"
         }
@@ -6731,7 +6731,7 @@
     {
       "evidence": [
         {
-          "line": 501,
+          "line": 511,
           "path": "web/src/wsl/MessageCenter.vue",
           "symbol": "./messageSending"
         }
@@ -6746,7 +6746,7 @@
     {
       "evidence": [
         {
-          "line": 491,
+          "line": 501,
           "path": "web/src/wsl/MessageCenter.vue",
           "symbol": "./store"
         }
@@ -8126,7 +8126,7 @@
     {
       "evidence": [
         {
-          "line": 486,
+          "line": 523,
           "path": "web/src/wsl/SystemMonitor.vue",
           "symbol": "@element-plus/icons-vue"
         }
@@ -8141,7 +8141,7 @@
     {
       "evidence": [
         {
-          "line": 488,
+          "line": 525,
           "path": "web/src/wsl/SystemMonitor.vue",
           "symbol": "echarts/charts"
         }
@@ -8156,7 +8156,7 @@
     {
       "evidence": [
         {
-          "line": 489,
+          "line": 526,
           "path": "web/src/wsl/SystemMonitor.vue",
           "symbol": "echarts/components"
         }
@@ -8171,7 +8171,7 @@
     {
       "evidence": [
         {
-          "line": 487,
+          "line": 524,
           "path": "web/src/wsl/SystemMonitor.vue",
           "symbol": "echarts/core"
         }
@@ -8186,7 +8186,7 @@
     {
       "evidence": [
         {
-          "line": 490,
+          "line": 527,
           "path": "web/src/wsl/SystemMonitor.vue",
           "symbol": "echarts/renderers"
         }
@@ -8201,7 +8201,7 @@
     {
       "evidence": [
         {
-          "line": 485,
+          "line": 522,
           "path": "web/src/wsl/SystemMonitor.vue",
           "symbol": "vue"
         }
@@ -8216,7 +8216,7 @@
     {
       "evidence": [
         {
-          "line": 491,
+          "line": 528,
           "path": "web/src/wsl/SystemMonitor.vue",
           "symbol": "./api"
         }
@@ -8231,7 +8231,7 @@
     {
       "evidence": [
         {
-          "line": 492,
+          "line": 529,
           "path": "web/src/wsl/SystemMonitor.vue",
           "symbol": "./monitorLive"
         }
@@ -8246,7 +8246,7 @@
     {
       "evidence": [
         {
-          "line": 493,
+          "line": 530,
           "path": "web/src/wsl/SystemMonitor.vue",
           "symbol": "./store"
         }

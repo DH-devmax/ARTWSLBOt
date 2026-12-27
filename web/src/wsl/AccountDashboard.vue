@@ -379,7 +379,8 @@
                 "
               >
                 {{
-                  sample.runtime_observed
+                  sample.runtime_observed ||
+                  (sample.receiver.enabled && sample.receiver.snapshot?.state === 'blocked')
                     ? connectionLabel(sample.receiver.snapshot?.state)
                     : '暂无实时采样'
                 }}
@@ -399,11 +400,11 @@
               @click="toggleReceiver(true)"
               >重新连接</ElButton
             >
-            <dl v-if="sample.receiver.snapshot?.upstream_code" class="account-status-list">
-              <div
+            <dl v-if="sample.receiver.snapshot" class="account-status-list">
+              <div v-if="sample.receiver.snapshot.upstream_code"
                 ><dt>上游结果码</dt><dd>{{ sample.receiver.snapshot.upstream_code }}</dd></div
               >
-              <div
+              <div v-if="sample.receiver.snapshot.error_stage"
                 ><dt>失败阶段</dt
                 ><dd>{{
                   sample.receiver.snapshot.error_stage === 'im_login'
@@ -411,8 +412,18 @@
                     : '消息令牌换票'
                 }}</dd></div
               >
-            </dl>
-            <dl v-if="sample.receiver.snapshot" class="account-status-list">
+              <div v-if="sample.receiver.snapshot.last_disconnect">
+                <dt>上次断开原因</dt>
+                <dd>{{ diagnostic(sample.receiver.snapshot.last_disconnect) }}</dd>
+              </div>
+              <div v-if="sample.receiver.snapshot.renewal_cause">
+                <dt>换票诊断</dt>
+                <dd>{{ diagnostic(sample.receiver.snapshot.renewal_cause) }}</dd>
+              </div>
+              <div v-if="sample.receiver.snapshot.renewal_network">
+                <dt>网络诊断</dt>
+                <dd>{{ diagnostic(sample.receiver.snapshot.renewal_network) }}</dd>
+              </div>
               <div
                 ><dt>首次同步完成</dt><dd>{{ date(sample.receiver.snapshot.synced_at) }}</dd></div
               >
@@ -433,6 +444,13 @@
               <div
                 ><dt>心跳往返</dt><dd>{{ ms(sample.receiver.snapshot.heartbeat_ms) }}</dd></div
               >
+              <div v-if="sample.receiver.snapshot.heartbeat_delays">
+                <dt>心跳延迟 / 已恢复</dt>
+                <dd>
+                  {{ sample.receiver.snapshot.heartbeat_delays }} /
+                  {{ sample.receiver.snapshot.heartbeat_recovered ?? 0 }}
+                </dd>
+              </div>
               <div
                 ><dt>接收队列</dt
                 ><dd
@@ -616,10 +634,41 @@
       reconnecting: '重连中',
       connecting: '连接中',
       synchronizing: '首次同步中',
+      heartbeat_pending: '等待心跳回包',
       disconnected: '未连接',
       stopped: '已停止',
       blocked: '已阻断'
     })[status] || '未知'
+  const diagnostic = (code: string) =>
+    ({
+      native_dns_failed: '域名解析失败',
+      native_dns_fallback_failed: '备用解析失败',
+      native_request_id_unavailable: '请求编号暂不可用',
+      native_cancelled: '提交前取消',
+      native_dns_fake_ip: '解析地址异常',
+      native_origin_rejected: '请求地址被拒绝',
+      native_response_invalid: '响应格式异常',
+      native_nim_token_invalid: '消息令牌无效',
+      native_im_credentials_rejected: '消息连接凭据续发被拒绝',
+      native_client_profile_unavailable: '新版消息续期暂不可用',
+      native_http_rejected: '上游拒绝请求',
+      native_deployment_changed: '接入配置已变更',
+      native_transport_unknown: '网络请求结果未知',
+      network_timeout: '网络请求超时',
+      connection_closed: '连接提前关闭',
+      network_unavailable: '网络请求未完成',
+      native_security_required: '需要安全验证',
+      native_reauth_required: '需要重新认证',
+      native_rate_limited: '请求被限流',
+      im_disconnected: '消息连接断开',
+      im_reply_timeout: '消息服务器回复超时',
+      im_write_failed: '消息连接写入失败',
+      im_heartbeat_invalid: '心跳回复异常',
+      im_kicked: '原生连接被踢下线',
+      native_connection_rotation_required: '连接序号轮换',
+      bounded_ingress_full: '接收队列已满',
+      native_push_boundary_unknown: '消息边界无法核验'
+    })[code] || '原因尚未确认'
   const reasonLabel = (reason: string) =>
     ({
       old_pending: '有消息或操作等待超过积压阈值',
@@ -628,6 +677,7 @@
       invalid_timing: '有消息时间差异常，已从延迟统计排除',
       receiver_blocked: '接收器已阻断，需核对原因',
       receiver_sync_pending: '首次同步尚未可靠提交',
+      heartbeat_pending: '心跳回复延迟，已暂停发送',
       heartbeat_stale: '心跳观测已过期',
       receiver_queue: '接收队列接近上限'
     })[reason] || reason

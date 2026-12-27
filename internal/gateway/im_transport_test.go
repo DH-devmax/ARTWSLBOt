@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -194,6 +195,28 @@ func TestIMRateLimitsPreserveRetryAfter(t *testing.T) {
 	}
 }
 
+func TestReceiverRenewalNetworkIsBounded(t *testing.T) {
+	if renewalCause(&nativeauth.Error{Code: "untrusted details"}) != "other" {
+		t.Fatal("unexpected diagnostic disclosure")
+	}
+	for _, reason := range []string{"network_timeout", "connection_closed", "network_unavailable"} {
+		err := &nativeauth.Error{Code: "native_transport_unknown", Submitted: true, Diagnostic: reason}
+		if renewalNetwork(err) != reason || renewalCause(err) != err.Code || receiverError(err) != "native_unknown_result" || !receiverBlocked(receiverError(err)) {
+			t.Fatal("network detail changed renewal admission", reason)
+		}
+	}
+	for _, err := range []*nativeauth.Error{
+		{Code: "native_transport_unknown", Submitted: true, Diagnostic: "untrusted details"},
+		{Code: "native_transport_unknown", Submitted: true},
+		{Code: "native_transport_unknown", Diagnostic: "network_timeout"},
+		{Code: "native_im_credentials_rejected", Submitted: true, Diagnostic: "network_timeout"},
+	} {
+		if renewalNetwork(err) != "" {
+			t.Fatal("unverified network detail persisted")
+		}
+	}
+}
+
 func TestReceiverRetryClassification(t *testing.T) {
 	for _, code := range []string{"im_disconnected", "im_reply_timeout", "im_sync_timeout",
 		"im_connection_failed", "bounded_ingress_full", "native_connection_rotation_required"} {
@@ -216,6 +239,201 @@ func TestReceiverRetryClassification(t *testing.T) {
 func replyPacket(f nativewire.Frame, body []byte) []byte {
 	packet, _ := nativewire.Packet(f.Service, f.Command, f.Serial, body)
 	return packet
+}
+
+func heartbeatWorker(ctx context.Context, transport *IMTransport, now *time.Time) *receiverWorker {
+	return &receiverWorker{
+		connection: &ownedTextConnection{ctx: ctx, transport: transport},
+		leaseUntil: now.Add(15 * time.Second),
+		snapshot:   ReceiverSnapshot{State: "connected", SyncedAt: now, HeartbeatAt: now},
+	}
+}
+
+func TestPeriodicHeartbeatBoundaries(t *testing.T) {
+	for _, mode := range []string{"ordinary", "late", "expired", "cancel", "kick", "invalid", "rejected", "replaced", "resynced", "lease", "initial"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				transport := &IMTransport{done: make(chan struct{})}
+				start := time.Now()
+				w := heartbeatWorker(ctx, transport, &start)
+				if mode == "lease" {
+					w.leaseUntil = start.Add(6 * time.Second)
+				}
+				wait := make(chan nativewire.Frame, 1)
+				if mode == "initial" {
+					if _, err := transport.waitIMReply(ctx, wait); !errors.Is(err, errIMReplyTimeout) || time.Since(start) != 5*time.Second {
+						t.Fatal("ordinary IM requests gained a grace period")
+					}
+					return
+				}
+				done := make(chan error, 1)
+				go func() { done <- w.waitPeriodicHeartbeat(ctx, transport, &start, start, wait) }()
+				time.Sleep(5*time.Second - time.Millisecond)
+				synctest.Wait()
+				transport.mu.Lock()
+				paused := transport.heartbeatPending
+				transport.mu.Unlock()
+				if w.view().State != "connected" || paused {
+					t.Fatal("paused before the normal deadline")
+				}
+				reply := nativewire.Frame{Code: 200}
+				if mode == "ordinary" {
+					wait <- reply
+					if err := <-done; err != nil || w.snapshot.HeartbeatDelays != 0 || w.snapshot.State != "connected" {
+						t.Fatal("healthy heartbeat changed connection state", err)
+					}
+					return
+				}
+				time.Sleep(time.Millisecond)
+				synctest.Wait()
+				snapshot := w.view()
+				transport.mu.Lock()
+				paused = transport.heartbeatPending
+				transport.mu.Unlock()
+				if snapshot.State != "heartbeat_pending" || !paused || snapshot.HeartbeatDelays != 1 ||
+					snapshot.HeartbeatAt != &start || snapshot.SyncedAt != &start {
+					t.Fatal("pending heartbeat altered committed evidence")
+				}
+				manager := &ReceiverManager{jobs: map[string]*receiverWorker{"synthetic": w}}
+				intent := TextIntent{AccountID: "synthetic"}
+				_, _, ownerErr := manager.textOwner(intent)
+				if !errors.Is(ownerErr, ErrTextOwner) {
+					t.Fatal("pending connection admitted work")
+				}
+				switch mode {
+				case "expired", "lease":
+					deadline := 8 * time.Second
+					if mode == "lease" {
+						deadline = 6 * time.Second
+					}
+					if err := <-done; !errors.Is(err, errIMReplyTimeout) || time.Since(start) != deadline {
+						t.Fatal("incorrect hard deadline", err, time.Since(start))
+					}
+					return
+				case "cancel":
+					cancel()
+				case "kick":
+					transport.mu.Lock()
+					transport.err = errors.New("im_kicked")
+					close(transport.done)
+					transport.mu.Unlock()
+				case "invalid":
+					reply.Body = []byte{1}
+				case "rejected":
+					reply.Code = 403
+				case "replaced":
+					w.mu.Lock()
+					w.connection = nil
+					w.mu.Unlock()
+				case "resynced":
+					now := time.Now()
+					w.observe(func(s *ReceiverSnapshot) { s.SyncedAt = &now })
+				case "late":
+					time.Sleep(2999 * time.Millisecond)
+				}
+				wait <- reply
+				err := <-done
+				if mode == "late" {
+					if err != nil || w.snapshot.State != "connected" || w.snapshot.LateRecovered != 1 ||
+						w.snapshot.SyncedAt != &start || w.snapshot.Reconnects != 0 || transport.heartbeatPending ||
+						w.snapshot.HeartbeatMS == nil || *w.snapshot.HeartbeatMS != 7999 {
+						t.Fatal("late reply did not preserve synchronization", err)
+					}
+					if _, owner, err := manager.textOwner(intent); err != nil || owner != w.connection {
+						t.Fatal("late valid reply did not restore the original owner", err)
+					}
+					return
+				}
+				if err == nil || w.snapshot.State == "connected" || w.snapshot.LateRecovered != 0 || w.snapshot.HeartbeatAt != &start ||
+					mode == "kick" && err.Error() != "im_kicked" || mode == "cancel" && !errors.Is(err, context.Canceled) {
+					t.Fatal("invalid or stale heartbeat restored the connection", err)
+				}
+			})
+		})
+	}
+}
+
+func TestPeriodicHeartbeatKeepsOneWaiterAndACKLane(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	upgrader := websocket.Upgrader{}
+	seen := make(chan nativewire.Frame, 4)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		var original nativewire.Frame
+		for {
+			_, raw, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			f, err := nativewire.ReadPacket(raw)
+			if err != nil {
+				return
+			}
+			if f.Service == 2 && f.Command == 3 {
+				body, _ := nativewire.Properties([]nativewire.Property{{Key: 102, Value: []byte("synthetic")}})
+				_ = conn.WriteMessage(websocket.BinaryMessage, replyPacket(f, body))
+				continue
+			}
+			select {
+			case seen <- f:
+			case <-ctx.Done():
+				return
+			}
+			if f.Service == 1 {
+				original = f
+			} else if f.Service == 4 && f.Command == 5 {
+				push, _ := nativewire.Packet(7, 14, 777, []byte("synthetic"))
+				_ = conn.WriteMessage(websocket.BinaryMessage, push)
+				_ = conn.WriteMessage(websocket.BinaryMessage, replyPacket(original, nil))
+			}
+		}
+	}))
+	defer server.Close()
+	transport, err := openIM(ctx, websocket.DefaultDialer, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer transport.close(context.Canceled)
+	start := time.Now()
+	w := heartbeatWorker(ctx, transport, &start)
+	done := make(chan error, 1)
+	go func() { done <- w.periodicHeartbeat(ctx, transport, &start) }()
+	for w.view().State != "heartbeat_pending" {
+		select {
+		case err := <-done:
+			t.Fatal("heartbeat exited before grace", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	out, err := transport.sendPrivateText(ctx, "synthetic-peer", outboundClientID, "synthetic", allowSynthetic)
+	if !errors.Is(err, ErrTextOwner) || out.Attempted {
+		t.Fatal("prepared send reached the socket while waiting", err)
+	}
+	if _, err := transport.write(ctx, 4, 5, nil, nil); err != nil {
+		t.Fatal("ACK blocked", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 2 || (<-seen).Service != 1 || (<-seen).Service != 4 ||
+		len(transport.pushes) != 1 || (<-transport.pushes).Frame.Serial != 777 {
+		t.Fatal("heartbeat replay, missing push or reply routed as push")
+	}
+	transport.mu.Lock()
+	leaked := len(transport.pending) != 0 || transport.heartbeatPending
+	transport.mu.Unlock()
+	if leaked || w.view().LateRecovered != 1 {
+		t.Fatal("waiter or gate leaked")
+	}
 }
 
 func TestIMSingleReaderAndOrderedSync(t *testing.T) {

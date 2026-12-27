@@ -30,20 +30,24 @@ type ReceivedFrame struct {
 type IMLoginError struct{ Code uint16 }
 
 var errIMLoginUnknown = errors.New("im_login_unknown")
+var errIMReplyTimeout = errors.New("im_reply_timeout")
+
+const imReplyTimeout = 5 * time.Second
 
 func (e *IMLoginError) Error() string { return "im_auth_rejected" }
 
 type IMTransport struct {
-	socket      *websocket.Conn
-	writeMu     sync.Mutex
-	mu          sync.Mutex
-	serial      nativewire.SerialAllocator
-	pending     map[[3]uint16]chan nativewire.Frame
-	pushes      chan ReceivedFrame
-	done        chan struct{}
-	once        sync.Once
-	err         error
-	queuedBytes atomic.Int64
+	socket           *websocket.Conn
+	writeMu          sync.Mutex
+	mu               sync.Mutex
+	serial           nativewire.SerialAllocator
+	pending          map[[3]uint16]chan nativewire.Frame
+	heartbeatPending bool // Protected by mu, including the final socket admission.
+	pushes           chan ReceivedFrame
+	done             chan struct{}
+	once             sync.Once
+	err              error
+	queuedBytes      atomic.Int64
 }
 
 func discoverIM(ctx context.Context, client *http.Client, key, account string) ([]string, error) {
@@ -296,6 +300,12 @@ func (t *IMTransport) writeTracked(ctx context.Context, service, command byte, b
 		t.mu.Unlock()
 		return key, false, err
 	}
+	// Requests prepared before a slow heartbeat must also stop here. Only
+	// durable inbound ACKs may continue while the original reply is pending.
+	if t.heartbeatPending && !(service == 4 && command == 5 && reply == nil) {
+		t.mu.Unlock()
+		return key, false, ErrTextOwner
+	}
 	serial, err := t.serial.Next()
 	if err != nil {
 		t.mu.Unlock()
@@ -336,7 +346,15 @@ func (t *IMTransport) request(ctx context.Context, service, command byte, body [
 		return nativewire.Frame{}, err
 	}
 	defer func() { t.mu.Lock(); delete(t.pending, key); t.mu.Unlock() }()
-	timer := time.NewTimer(5 * time.Second)
+	return t.waitIMReply(ctx, wait)
+}
+
+func (t *IMTransport) waitIMReply(ctx context.Context, wait <-chan nativewire.Frame) (nativewire.Frame, error) {
+	return t.waitIMReplyUntil(ctx, wait, time.Now().Add(imReplyTimeout))
+}
+
+func (t *IMTransport) waitIMReplyUntil(ctx context.Context, wait <-chan nativewire.Frame, deadline time.Time) (nativewire.Frame, error) {
+	timer := time.NewTimer(time.Until(deadline))
 	defer timer.Stop()
 	select {
 	case f := <-wait:
@@ -354,7 +372,12 @@ func (t *IMTransport) request(ctx context.Context, service, command byte, body [
 	case <-ctx.Done():
 		return nativewire.Frame{}, ctx.Err()
 	case <-timer.C:
-		return nativewire.Frame{}, errors.New("im_reply_timeout")
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if t.err != nil {
+			return nativewire.Frame{}, t.err
+		}
+		return nativewire.Frame{}, errIMReplyTimeout
 	}
 }
 
@@ -364,8 +387,15 @@ func (t *IMTransport) heartbeat(ctx context.Context) (time.Duration, error) {
 	if err != nil {
 		return 0, err
 	}
-	if reply.Code != 200 || len(reply.Body) != 0 {
-		return 0, errors.New("im_heartbeat_invalid")
+	if err = validateHeartbeat(reply); err != nil {
+		return 0, err
 	}
 	return time.Since(start), nil
+}
+
+func validateHeartbeat(reply nativewire.Frame) error {
+	if reply.Code != 200 || len(reply.Body) != 0 {
+		return errors.New("im_heartbeat_invalid")
+	}
+	return nil
 }

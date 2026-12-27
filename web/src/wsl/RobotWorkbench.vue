@@ -239,6 +239,7 @@
   const connectionLabel = (value: string) =>
     ({
       connected: '连接记录：已连接',
+      heartbeat_pending: '连接记录：等待心跳回包',
       reconnecting: '连接记录：重连中',
       connecting: '连接记录：连接中',
       disconnected: '连接记录：未连接'

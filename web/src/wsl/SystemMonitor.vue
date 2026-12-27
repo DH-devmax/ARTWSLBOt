@@ -317,7 +317,8 @@
             <div class="resource-reading"
               ><strong>{{ bytes(resourceFresh ? resource?.memory_bytes : null) }}</strong
               ><span
-                >/ {{ bytes(resourceFresh ? resource?.memory_limit_bytes : null) }} 容器内存配额</span
+                >/
+                {{ bytes(resourceFresh ? resource?.memory_limit_bytes : null) }} 容器内存配额</span
               ></div
             >
             <ElProgress :percentage="memoryPercent" :show-text="false" :stroke-width="6" />
@@ -358,9 +359,12 @@
                   }}</dd
                 ></div
               >
-              <div><dt>进程启动</dt><dd>{{ stamp(resource?.process_started_at) }}</dd></div>
-              <div><dt>采样时间</dt><dd>{{ stamp(resource?.sampled_at) }}</dd></div>
-              </dl
+              <div
+                ><dt>进程启动</dt><dd>{{ stamp(resource?.process_started_at) }}</dd></div
+              >
+              <div
+                ><dt>采样时间</dt><dd>{{ stamp(resource?.sampled_at) }}</dd></div
+              > </dl
             ><div class="metric-note">容器内存包含缓存；RSS、Go 堆分别计量，不相加。</div>
           </section>
           <section>
@@ -374,18 +378,41 @@
               ></div
             >
             <div class="resource-reading"
-              ><strong>{{ bytes(databaseStatsFresh ? sample.database_stats?.size_bytes : null) }}</strong
+              ><strong>{{
+                bytes(databaseStatsFresh ? sample.database_stats?.size_bytes : null)
+              }}</strong
               ><span>本库大小</span></div
             >
             <dl class="resource-details">
-              <div><dt>本库连接数</dt><dd>{{ databaseStatsFresh ? sample.database_stats.connections : '未采集' }}</dd></div>
-              <div><dt>事务提交 / 回滚</dt><dd>{{ databaseStatsFresh ? sample.database_stats.commits : '未采集' }} / {{ databaseStatsFresh ? sample.database_stats.rollbacks : '未采集' }}</dd></div>
-              <div><dt>死锁</dt><dd>{{ databaseStatsFresh ? sample.database_stats.deadlocks : '未采集' }}</dd></div>
-              <div><dt>统计查询耗时</dt><dd>{{ latency(databaseStatsFresh ? sample.database_stats.query_ms : null) }}</dd></div>
+              <div
+                ><dt>本库连接数</dt
+                ><dd>{{
+                  databaseStatsFresh ? sample.database_stats.connections : '未采集'
+                }}</dd></div
+              >
+              <div
+                ><dt>事务提交 / 回滚</dt
+                ><dd
+                  >{{ databaseStatsFresh ? sample.database_stats.commits : '未采集' }} /
+                  {{ databaseStatsFresh ? sample.database_stats.rollbacks : '未采集' }}</dd
+                ></div
+              >
+              <div
+                ><dt>死锁</dt
+                ><dd>{{ databaseStatsFresh ? sample.database_stats.deadlocks : '未采集' }}</dd></div
+              >
+              <div
+                ><dt>统计查询耗时</dt
+                ><dd>{{
+                  latency(databaseStatsFresh ? sample.database_stats.query_ms : null)
+                }}</dd></div
+              >
               <div
                 ><dt>采样时间</dt><dd>{{ stamp(sample.database_stats?.sampled_at) }}</dd></div
               >
-              <div><dt>统计重置</dt><dd>{{ stamp(sample.database_stats?.stats_reset_at) }}</dd></div> </dl
+              <div
+                ><dt>统计重置</dt><dd>{{ stamp(sample.database_stats?.stats_reset_at) }}</dd></div
+              > </dl
             ><div class="metric-note"
               >每 60 秒采样本业务库；事务与死锁为重置以来累计值。Web 仅检查可达性。</div
             >
@@ -409,7 +436,9 @@
             historyError ? '趋势加载失败，请刷新重试' : '当前时段暂无历史采样'
           }}</div></div
         >
-        <div class="metric-note">分钟采样 · 保留 24 小时 · CPU 为容器配额占比 · 缺失或过期采样留空</div>
+        <div class="metric-note"
+          >分钟采样 · 保留 24 小时 · CPU 为容器配额占比 · 缺失或过期采样留空</div
+        >
         <div class="plot-heading"
           ><h3>数据库连接池</h3><span class="metric-note">等待与取消为进程累计值</span></div
         >
@@ -459,9 +488,17 @@
             ><template #default="{ row }"
               ><ElTag
                 disable-transitions
-                :type="row.component === 'simon' ? 'info' : row.state === 'resolved' ? 'success' : 'warning'"
+                :type="
+                  row.component === 'simon'
+                    ? 'info'
+                    : row.state === 'resolved'
+                      ? 'success'
+                      : 'warning'
+                "
                 effect="plain"
-                >{{ row.component === 'simon' ? '已停用' : row.state === 'resolved' ? '解除' : '记录' }}</ElTag
+                >{{
+                  row.component === 'simon' ? '已停用' : row.state === 'resolved' ? '解除' : '记录'
+                }}</ElTag
               ></template
             ></ElTableColumn
           >
@@ -553,13 +590,19 @@
       sample.value.database_available === true &&
       fresh(sample.value.database_sampled_at, 45)
   )
-  const serviceFresh = (name: string) => !oldSample.value &&
-    sample.value.services?.[name]?.available === true && !sample.value.services?.[name]?.stale &&
+  const serviceFresh = (name: string) =>
+    !oldSample.value &&
+    sample.value.services?.[name]?.available === true &&
+    !sample.value.services?.[name]?.stale &&
     fresh(sample.value.services?.[name]?.sampled_at, 15)
   const resourceFresh = computed(() => serviceFresh(resourceService.value))
-  const databaseStatsFresh = computed(() => !oldSample.value &&
-    sample.value.database_stats?.available === true && !sample.value.database_stats?.stale &&
-    fresh(sample.value.database_stats?.sampled_at, 120))
+  const databaseStatsFresh = computed(
+    () =>
+      !oldSample.value &&
+      sample.value.database_stats?.available === true &&
+      !sample.value.database_stats?.stale &&
+      fresh(sample.value.database_stats?.sampled_at, 120)
+  )
   const receiverFresh = (a: Row) =>
     !oldSample.value && a.receiver?.observed && fresh(a.receiver.snapshot?.sampled_at, 15)
   const httpFresh = (a: Row) => !oldSample.value && a.http?.observed && fresh(a.http.sampled_at, 15)
@@ -629,7 +672,9 @@
             ? '已连接'
             : a.receiver.snapshot.state === 'blocked'
               ? '已阻断'
-              : '未连接'
+              : a.receiver.snapshot.state === 'heartbeat_pending'
+                ? '等待心跳回包'
+                : '未连接'
   const components: Record<string, string> = {
     api: 'API',
     web: 'Web',
@@ -656,6 +701,7 @@
     receiver_blocked: '接收阻断',
     receiver_disconnected: '连接断开',
     receiver_sync_pending: '首次同步待完成',
+    heartbeat_pending: '心跳回复延迟，已暂停发送',
     heartbeat_stale: '心跳超过 40 秒',
     receive_queue_pressure: '接收队列压力',
     receiver_quarantined: '接收隔离记录（累计）',
@@ -816,10 +862,17 @@
             const v = r?.[String(key)]
             const sampledAt = date(r?.sampled_at)
             const minute = t * 60000
-            return finite(v) && r?.available !== false && !r?.stale &&
-              service?.available !== false && !service?.stale &&
-              Number.isFinite(sampledAt) && sampledAt >= minute - 15000 && sampledAt < minute + 65000
-              ? Number(index) === 0 ? v : v / 1024 ** 2
+            return finite(v) &&
+              r?.available !== false &&
+              !r?.stale &&
+              service?.available !== false &&
+              !service?.stale &&
+              Number.isFinite(sampledAt) &&
+              sampledAt >= minute - 15000 &&
+              sampledAt < minute + 65000
+              ? Number(index) === 0
+                ? v
+                : v / 1024 ** 2
               : null
           })
         }))

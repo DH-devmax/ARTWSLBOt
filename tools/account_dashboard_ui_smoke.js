@@ -14,6 +14,7 @@ async (page, fixtureMe) => {
   ].map((a) => ({ ...a, auth_state: 'authenticated', connection_enabled: true, runtime_state: 'connected', version: 1 }))
   const now = new Date(), writes = []
   let fail = false, delay = false, viewer = false, release, entered, httpUnobserved = false
+  let heartbeatState = ''
   const delayed = new Promise((resolve) => { release = resolve })
   const seen = new Promise((resolve) => { entered = resolve })
   const snapshot = (account) => {
@@ -72,6 +73,17 @@ async (page, fixtureMe) => {
       const account = accounts.find((a) => path === `/accounts/${a.id}/dashboard` && a.workspace === workspace)
       if (!account) throw new Error('Account request scope mismatch')
       data = snapshot(account)
+      if (heartbeatState && account.id === id(1) && !viewer) {
+        const observed = heartbeatState !== 'blocked'
+        data.runtime_observed = observed
+        data.receiver = { enabled: true, observed, snapshot: {
+          state: heartbeatState, heartbeat_delays: 2, heartbeat_recovered: heartbeatState === 'connected' ? 2 : 1,
+          ...(observed ? { synced_at: now.toISOString(), heartbeat_at: now.toISOString() } : {
+            error: 'native_unknown_result', error_stage: 'im_token', renewal_cause: 'native_transport_unknown',
+            renewal_network: 'network_timeout', last_disconnect: 'im_reply_timeout'
+          })
+        } }
+      }
       if (fail) {
         await route.fulfill({ status: 503, json: { code: 1, msg: 'database_unavailable' } })
         return
@@ -120,6 +132,23 @@ async (page, fixtureMe) => {
     httpUnobserved = true
     await dashboard.getByRole('button', { name: '刷新账号指标', exact: true }).click()
     await dashboard.getByText('未采集 · 状态未观测', { exact: true }).waitFor()
+    const receiver = dashboard.getByRole('region', { name: '消息接收运行状态' })
+    for (const [state, label, totals] of [
+      ['heartbeat_pending', '等待心跳回包', '2 / 1'],
+      ['connected', '已连接', '2 / 2'],
+      ['blocked', '已阻断', '2 / 1']
+    ]) {
+      heartbeatState = state
+      await dashboard.getByRole('button', { name: '刷新账号指标', exact: true }).click()
+      await receiver.getByText(label, { exact: true }).waitFor()
+      await receiver.getByText('心跳延迟 / 已恢复', { exact: true }).locator('..').getByText(totals, { exact: true }).waitFor()
+      if (writes.length) throw new Error('Observing heartbeat or renewal status changed receiver state')
+    }
+    for (const label of ['消息令牌换票', '消息服务器回复超时', '网络请求结果未知', '网络请求超时']) {
+      await receiver.getByText(label, { exact: true }).waitFor()
+    }
+    if (await receiver.getByText('上游结果码', { exact: true }).count()) throw new Error('Invented upstream code')
+    heartbeatState = ''
     httpUnobserved = false
     await dashboard.getByRole('button', { name: '刷新账号指标', exact: true }).click()
     for (const viewport of [{ width: 320, height: 740 }, { width: 390, height: 844 }, { width: 647, height: 779 }, { width: 1440, height: 960 }]) {

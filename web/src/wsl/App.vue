@@ -2465,6 +2465,7 @@
   }
   function connectionLabel(account: Row) {
     if (account.runtime_state === 'connected') return '在线'
+    if (account.runtime_state === 'heartbeat_pending') return '等待心跳回包'
     if (account.runtime_state === 'connecting') return '连接中'
     if (account.runtime_state === 'reconnecting') return '重连中'
     return account.auth_state === 'authenticated' ? '已登录 · 未连接' : '未登录'

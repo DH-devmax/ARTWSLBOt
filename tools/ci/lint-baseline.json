@@ -80,13 +80,6 @@
     },
     {
       "tool": "prettier",
-      "file": "web/src/wsl/MessageCenter.vue",
-      "rule": "format",
-      "code_fingerprint": "85e4892b654eb11eebc2b75305ec4eef360e58b39fe3c1bb88bfbbe1d2e3e17e",
-      "count": 1
-    },
-    {
-      "tool": "prettier",
       "file": "web/src/wsl/MessageComposer.vue",
       "rule": "format",
       "code_fingerprint": "e6cdd4f88dfb707a3aeb49a9e0af646b2b4bf97e63ccaab7eddb05b40d285bb3",
@@ -104,13 +97,6 @@
       "file": "web/src/wsl/NativeCapabilities.vue",
       "rule": "format",
       "code_fingerprint": "4dc865839d0c7bd08f8dbc1f79bb1582c2dc3a3486d80b605017da1aba681e21",
-      "count": 1
-    },
-    {
-      "tool": "prettier",
-      "file": "web/src/wsl/SystemMonitor.vue",
-      "rule": "format",
-      "code_fingerprint": "65dfcf8981ad222bb4675f12d4acb5099379715d2f6485b4dff7f2a5d754f189",
       "count": 1
     },
     {
