@@ -86,7 +86,9 @@
                   >
                   <div v-if="health.recent_hour"
                     ><dt>近 1 小时未支持 / 失败</dt
-                    ><dd>{{ health.recent_hour.unsupported }} / {{ health.recent_hour.failed }}</dd></div
+                    ><dd
+                      >{{ health.recent_hour.unsupported }} / {{ health.recent_hour.failed }}</dd
+                    ></div
                   >
                   <div v-if="health.transport_notices"
                     ><dt>原生只读通知 · 7 天</dt><dd>{{ health.transport_notices }}</dd></div
@@ -314,7 +316,10 @@
                         <blockquote v-if="item.content.message.quote">{{
                           messageQuotePreview(item, messages)
                         }}</blockquote>
-                        <p v-if="item.content.message.image?.preview_limited" class="mc-unsupported">
+                        <p
+                          v-if="item.content.message.image?.preview_limited"
+                          class="mc-unsupported"
+                        >
                           图片 · 超出预览限制，消息已保留
                         </p>
                         <MessageImage
@@ -334,8 +339,13 @@
                           <ElTag size="small" type="info" effect="plain">{{
                             noticeLabel(item.content.message.notice)
                           }}</ElTag>
-                          <p>{{ item.content.message.notice.text || noticeLabel(item.content.message.notice) }}</p>
-                          <small v-if="item.content.message.notice.verification === 'transport'">原生通知 · 只读</small>
+                          <p>{{
+                            item.content.message.notice.text ||
+                            noticeLabel(item.content.message.notice)
+                          }}</p>
+                          <small v-if="item.content.message.notice.verification === 'transport'"
+                            >原生通知 · 只读</small
+                          >
                         </div>
                         <MessageForward
                           v-else-if="item.content.message.forward"
@@ -574,7 +584,9 @@
         ? '接收暂停'
         : !health.value?.receiver.observed
           ? '状态待确认'
-          : '未连接'
+          : health.value.receiver.snapshot?.state === 'heartbeat_pending'
+            ? '等待心跳回包'
+            : '未连接'
   )
   const receiveIssue = computed(() => {
     const receiver = health.value?.receiver
@@ -657,7 +669,7 @@
       auto_reply_tip: '自动回复提示',
       tip: '提示',
       game: '游戏消息'
-    }[notice.kind] || '通知')
+    })[notice.kind] || '通知'
   const date = (value?: string) =>
     value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '无采样'
   const clock = (value: string) => new Date(value).toLocaleTimeString('zh-CN', { hour12: false })
@@ -698,18 +710,18 @@
     value.message?.notice
       ? noticeLabel(value.message.notice)
       : value.message?.image
-      ? value.message.image.sticker
-        ? '[表情包]'
-        : '[图片]'
-      : value.message?.video
-        ? '[视频]'
-        : value.message?.forward
-          ? '[聊天记录]'
-          : value.message?.friend_card
-            ? `[个人名片] ${value.message.friend_card.nickname || ''}`
-            : value.message?.format === 0 && value.message?.text
-              ? value.message.text
-              : '未支持的消息类型'
+        ? value.message.image.sticker
+          ? '[表情包]'
+          : '[图片]'
+        : value.message?.video
+          ? '[视频]'
+          : value.message?.forward
+            ? '[聊天记录]'
+            : value.message?.friend_card
+              ? `[个人名片] ${value.message.friend_card.nickname || ''}`
+              : value.message?.format === 0 && value.message?.text
+                ? value.message.text
+                : '未支持的消息类型'
   const unsupportedLabel = (item: Row) =>
     item.content.platform === 'lajiaoliao'
       ? `辣椒聊原生类型 ${item.content.native_format ?? '未知'} · 暂不解析`

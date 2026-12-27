@@ -25,12 +25,17 @@ type ReceiverSnapshot struct {
 	State           string     `json:"state"`
 	Error           string     `json:"error,omitempty"`
 	ErrorStage      string     `json:"error_stage,omitempty"`
+	LastDisconnect  string     `json:"last_disconnect,omitempty"`
+	RenewalCause    string     `json:"renewal_cause,omitempty"`
+	RenewalNetwork  string     `json:"renewal_network,omitempty"`
 	UpstreamCode    int        `json:"upstream_code,omitempty"`
 	ConnectedAt     *time.Time `json:"connected_at"`
 	SyncedAt        *time.Time `json:"synced_at"`
 	RetryAt         *time.Time `json:"retry_at"`
 	HeartbeatAt     *time.Time `json:"heartbeat_at"`
 	HeartbeatMS     *float64   `json:"heartbeat_ms"`
+	HeartbeatDelays int64      `json:"heartbeat_delays,omitempty"`
+	LateRecovered   int64      `json:"heartbeat_recovered,omitempty"`
 	LastReceived    *time.Time `json:"last_received_at"`
 	LastCommitted   *time.Time `json:"last_committed_at"`
 	LastACK         *time.Time `json:"last_ack_at"`
@@ -562,6 +567,7 @@ func (m *ReceiverManager) runAccount(ctx context.Context, w *receiverWorker) {
 		w.observe(func(s *ReceiverSnapshot) {
 			s.State, s.RetryAt, s.SyncedAt, s.HeartbeatAt, s.HeartbeatMS = "connecting", nil, nil, nil, nil
 			s.Error, s.ErrorStage, s.UpstreamCode = "", "", 0
+			s.RenewalCause, s.RenewalNetwork = "", ""
 		})
 		var err error
 		if w.spec.Platform == "lajiaoliao" {
@@ -585,6 +591,12 @@ func (m *ReceiverManager) runAccount(ctx context.Context, w *receiverWorker) {
 		w.observe(func(s *ReceiverSnapshot) {
 			s.Error, s.State = code, "reconnecting"
 			s.ErrorStage, s.UpstreamCode = receiverDiagnostic(err)
+			if w.spec.Platform == "wsl" {
+				if s.SyncedAt != nil {
+					s.LastDisconnect = code
+				}
+				s.RenewalCause, s.RenewalNetwork = renewalCause(err), renewalNetwork(err)
+			}
 			s.Reconnects++
 			s.RetryAt = &next
 			if block {
@@ -623,6 +635,34 @@ func receiverDiagnostic(err error) (string, int) {
 		return "im_token", max(0, min(native.Number, 65535))
 	}
 	return "", 0
+}
+
+// Only persist known diagnostic codes, never upstream text or request data.
+func renewalNetwork(err error) string {
+	var native *nativeauth.Error
+	if errors.As(err, &native) && native.Code == "native_transport_unknown" && native.Submitted {
+		switch native.Diagnostic {
+		case "network_timeout", "network_unavailable", "connection_closed":
+			return native.Diagnostic
+		}
+	}
+	return ""
+}
+
+func renewalCause(err error) string {
+	var native *nativeauth.Error
+	if !errors.As(err, &native) {
+		return ""
+	}
+	switch native.Code {
+	case "native_im_credentials_rejected", "native_dns_failed", "native_dns_fallback_failed", "native_request_id_unavailable", "native_cancelled",
+		"native_dns_fake_ip", "native_origin_rejected", "native_response_invalid", "native_nim_token_invalid",
+		"native_http_rejected", "native_deployment_changed", "native_transport_unknown", "native_security_required",
+		"native_reauth_required", "native_rate_limited", "native_client_profile_unavailable":
+		return native.Code
+	default:
+		return "other"
+	}
 }
 
 func receiverBlocked(code string) bool {

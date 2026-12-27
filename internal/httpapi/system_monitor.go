@@ -310,6 +310,8 @@ func monitorReasons(a accountMonitor, now time.Time) []string {
 			reasons = append(reasons, "receiver_unobserved")
 		case a.Receiver.Snapshot.State == "blocked":
 			reasons = append(reasons, "receiver_blocked")
+		case a.Receiver.Snapshot.State == "heartbeat_pending":
+			reasons = append(reasons, "heartbeat_pending")
 		case a.Receiver.Snapshot.State != "connected":
 			reasons = append(reasons, "receiver_disconnected")
 		case a.Receiver.Snapshot.SyncedAt == nil:
@@ -413,7 +415,7 @@ func monitorStates(current systemMonitor) map[string]string {
 		for _, reason := range a.Reasons {
 			component := "backlog"
 			switch reason {
-			case "receiver_unobserved", "receiver_blocked", "receiver_disconnected", "receiver_sync_pending", "heartbeat_stale", "receiver_quarantined":
+			case "receiver_unobserved", "receiver_blocked", "receiver_disconnected", "receiver_sync_pending", "heartbeat_pending", "heartbeat_stale", "receiver_quarantined":
 				component = "receiver"
 			case "http_rate_limited":
 				component = "http"

@@ -159,14 +159,86 @@ func (m *ReceiverManager) receiveConnection(parent context.Context, w *receiverW
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-heartbeat.C:
-			duration, err := t.heartbeat(ctx)
-			if err != nil {
+			if err := w.periodicHeartbeat(ctx, t, &syncedAt); err != nil {
 				return err
 			}
-			now, ms := time.Now().UTC(), float64(duration.Microseconds())/1000
-			w.observe(func(s *ReceiverSnapshot) { s.HeartbeatAt, s.HeartbeatMS = &now, &ms })
 		}
 	}
+}
+
+func (w *receiverWorker) periodicHeartbeat(ctx context.Context, t *IMTransport, synced *time.Time) error {
+	start := time.Now()
+	wait := make(chan nativewire.Frame, 1)
+	key, err := t.write(ctx, 1, 2, nil, wait)
+	if err != nil {
+		return err
+	}
+	defer func() { t.mu.Lock(); delete(t.pending, key); t.mu.Unlock() }()
+	return w.waitPeriodicHeartbeat(ctx, t, synced, start, wait)
+}
+
+func (w *receiverWorker) waitPeriodicHeartbeat(ctx context.Context, t *IMTransport, synced *time.Time, start time.Time, wait <-chan nativewire.Frame) error {
+	// Keep the same waiter and serial. Neither the initial handshake nor any
+	// business operation may inherit this extension or submit a second packet.
+	soft := time.Now().Add(imReplyTimeout)
+	hard := soft.Add(3 * time.Second)
+	reply, err := t.waitIMReplyUntil(ctx, wait, soft)
+	if errors.Is(err, errIMReplyTimeout) {
+		lease, markErr := w.recordHeartbeat(ctx, t, synced, start, hard, true)
+		if markErr != nil {
+			return markErr
+		}
+		if lease.Before(hard) {
+			hard = lease
+		}
+		reply, err = t.waitIMReplyUntil(ctx, wait, hard)
+	}
+	if err != nil {
+		return err
+	}
+	if err = validateHeartbeat(reply); err != nil {
+		return err
+	}
+	_, err = w.recordHeartbeat(ctx, t, synced, start, hard, false)
+	return err
+}
+
+// Publish the receiver state and socket gate together. Never hold either lock
+// while waiting for network I/O, the durable consumer or a control transaction.
+func (w *receiverWorker) recordHeartbeat(ctx context.Context, t *IMTransport, synced *time.Time, start, deadline time.Time, pending bool) (time.Time, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	now := time.Now()
+	s := &w.snapshot
+	if t.err != nil {
+		return time.Time{}, t.err
+	}
+	if err := ctx.Err(); err != nil {
+		return time.Time{}, err
+	}
+	if w.connection == nil || w.connection.transport != t || w.connection.ctx.Err() != nil ||
+		synced == nil || s.SyncedAt != synced || !now.Before(w.leaseUntil) ||
+		(!t.heartbeatPending && s.State != "connected") || (t.heartbeatPending && s.State != "heartbeat_pending") {
+		return time.Time{}, ErrTextOwner
+	}
+	if !now.Before(deadline) {
+		return time.Time{}, errIMReplyTimeout
+	}
+	s.SampledAt = now.UTC()
+	if pending {
+		s.State = "heartbeat_pending"
+		s.HeartbeatDelays++
+	} else {
+		if t.heartbeatPending {
+			s.LateRecovered++
+		}
+		at, ms := now.UTC(), float64(now.Sub(start).Microseconds())/1000
+		s.State, s.HeartbeatAt, s.HeartbeatMS = "connected", &at, &ms
+	}
+	t.heartbeatPending = pending
+	return w.leaseUntil, nil
 }
 
 func (m *ReceiverManager) consume(ctx context.Context, w *receiverWorker, t *IMTransport, synchronized chan<- struct{}) error {

@@ -43,6 +43,26 @@ func TestMonitorReasonsAreIndependent(t *testing.T) {
 	}
 }
 
+func TestPendingHeartbeatIsNotOfflineOrHealthy(t *testing.T) {
+	now := time.Now()
+	receiver := receiverView{Enabled: true, Observed: true, Snapshot: &gateway.ReceiverSnapshot{
+		State: "heartbeat_pending", SyncedAt: &now, HeartbeatAt: &now,
+	}}
+	account := accountMonitor{ID: "synthetic", Receiver: receiver}
+	account.Reasons = monitorReasons(account, now)
+	health, _ := classifyAccountDashboard(accountDashboard{RuntimeObserved: true, Receiver: &receiver, SampledAt: now})
+	if health.Status != "attention" || !slices.Equal(health.Reasons, []string{"heartbeat_pending"}) ||
+		!slices.Equal(account.Reasons, health.Reasons) ||
+		monitorStates(systemMonitor{Accounts: []accountMonitor{account}})["synthetic|receiver|heartbeat_pending"] != "heartbeat_pending" {
+		t.Fatal("pending heartbeat classified as offline, healthy or backlog", health, account.Reasons)
+	}
+	receiver.Observed = false
+	health, _ = classifyAccountDashboard(accountDashboard{Receiver: &receiver, SampledAt: now})
+	if health.Status != "unobserved" || !slices.Equal(monitorReasons(accountMonitor{Receiver: receiver}, now), []string{"receiver_unobserved"}) {
+		t.Fatal("stale pending evidence treated as current")
+	}
+}
+
 func assignmentRequest(t *testing.T, c testClient, path, key string, body any) (int, json.RawMessage, string) {
 	t.Helper()
 	raw, _ := json.Marshal(body)

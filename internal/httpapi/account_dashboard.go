@@ -363,6 +363,9 @@ func classifyAccountDashboard(out accountDashboard) (dashboardHealth, dashboardH
 			health.Reasons = append(health.Reasons, "receiver_blocked")
 		case !out.RuntimeObserved || out.Receiver.Snapshot == nil:
 			health.Status = "unobserved"
+		case out.Receiver.Snapshot.State == "heartbeat_pending":
+			health.Status = "attention"
+			health.Reasons = append(health.Reasons, "heartbeat_pending")
 		case out.Receiver.Snapshot.State != "connected":
 			health.Status = "disconnected"
 		case out.Receiver.Snapshot.SyncedAt == nil:
