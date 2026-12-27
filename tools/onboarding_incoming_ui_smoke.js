@@ -734,14 +734,23 @@ const smoke = async page => {
       await navigate(platform); await begin(); await prepare(platform); await selected(); await approve(); await solve()
       await modal().getByText('好友审批结果待核对', { exact: true }).waitFor()
       await page.clock.fastForward(61000); await modal().locator('.onboarding-expired').waitFor()
-      check(await modal().getByRole('button', { name: '重新开始核验', exact: true }).isDisabled(),
-        'Expired unknown approval could be discarded by restart')
-      const beforeExpiredReconcile = writes.length
+      // The timer must expire the original dialog. Hold the same expired wall
+      // time across remount and reconciliation, which read Date.now() afresh.
+      const originalChallenge = `/group-binding/challenges/${latest.id}`
+      const originalReconcile = `${originalChallenge}/friend-attempts/${latest.friend_contact.id}/reconcile`
+      const restart = modal().getByRole('button', { name: '重新开始核验', exact: true })
+      check(await restart.isDisabled(), 'Expired unknown approval could be discarded by restart')
+      await page.clock.setFixedTime(new Date(Date.parse(latest.expires_at) + 1000))
+      const beforeExpiredReconcile = writes.length, beforeReopen = reads.length
       await close(); await open()
+      await modal().locator('.onboarding-expired').waitFor()
+      check(reads.slice(beforeReopen).some(read => read.path === originalChallenge && read.platform === platform) &&
+        writes.length === beforeExpiredReconcile && await restart.isDisabled(),
+        'Reopening lost the original expired challenge or its pending approval fence')
       await modal().getByRole('button', { name: '核对原好友审批', exact: true }).click()
       await modal().getByText('好友申请已接受', { exact: true }).waitFor()
-      check(writes.length === beforeExpiredReconcile + 1 &&
-        !await modal().getByRole('button', { name: '重新开始核验', exact: true }).isDisabled(),
+      check(writes.length === beforeExpiredReconcile + 1 && writes.at(-1).path === originalReconcile &&
+        await modal().locator('.onboarding-expired').isVisible() && !await restart.isDisabled(),
         'Expired approval reconciliation replayed or failed to clear the pending fence')
       await close()
       // Expiry has a local deadline; no timer polls native APIs or the challenge.
